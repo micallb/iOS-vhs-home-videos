@@ -1,33 +1,56 @@
 import SwiftUI
+import UIKit
 
 struct RootView: View {
     @Environment(AppSettings.self) var settings
     @Environment(MotionLight.self) var light
+    @Environment(Camcorder.self) var cam
     @Environment(\.scenePhase) var phase
+    @State private var showMenu = false
+    @State private var poweredOn = false
 
     var body: some View {
         GeometryReader { geo in
             let inner = settings.isInner(geo.size)
             ZStack {
                 Backdrop()
-                CamcorderBody(inner: inner)
-                    .padding(inner ? 28 : 14)
+                CamcorderView(showMenu: { showMenu = true })
+                    .frame(maxWidth: inner ? min(geo.size.width, 900) : .infinity,
+                           maxHeight: inner ? min(geo.size.height, 900) : .infinity)
+                    .padding(inner ? 28 : 8)
             }
             .animation(.easeInOut(duration: 0.25), value: inner)
+            .onChange(of: geo.size) { _, _ in updateOrientation() }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showMenu) { SettingsView() }
+        .task {
+            guard !poweredOn else { return }
+            poweredOn = true
+            updateOrientation()
+            await cam.powerOn()
+        }
         .onAppear { if settings.motionLighting { light.start() } }
         .onChange(of: phase) { _, p in
             switch p {
-            case .active: if settings.motionLighting { light.start() }
+            case .active:
+                if settings.motionLighting { light.start() }
+                updateOrientation()
+                if poweredOn { cam.wake() }
             case .background:
                 light.stop()
+                cam.sleep()
                 settings.save()
             default: break
             }
         }
+    }
+
+    private func updateOrientation() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        if let o = scene?.effectiveGeometry.interfaceOrientation { cam.setInterfaceOrientation(o) }
     }
 }
 
@@ -47,38 +70,5 @@ struct Backdrop: View {
             }
             .clipped()
             .ignoresSafeArea()
-    }
-}
-
-/// The camcorder's flip-out screen, switched off until the camera is wired up.
-struct CamcorderBody: View {
-    let inner: Bool
-    @Environment(MotionLight.self) var light
-
-    var body: some View {
-        GeometryReader { geo in
-            let w = max(geo.size.width, 1), h = max(geo.size.height, 1)
-            let screenW = min(w * 0.92, h * 0.92 * 4 / 3)
-            ZStack {
-                RoundedRectangle(cornerRadius: 26, style: .continuous)
-                    .fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.09)],
-                                         startPoint: .top, endPoint: .bottom))
-                    .grain(0.12)
-                    .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous)
-                        .strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .black.opacity(0.5)],
-                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1.5))
-                    .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(Color(red: 0.03, green: 0.04, blue: 0.045))
-                    .overlay(
-                        LinearGradient(colors: [.white.opacity(0.10), .clear, .white.opacity(0.03)],
-                                       startPoint: UnitPoint(x: 0.1 + light.tilt.x * 0.2, y: 0),
-                                       endPoint: UnitPoint(x: 0.9, y: 1 + light.tilt.y * 0.2))
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .frame(width: screenW * 0.9, height: screenW * 0.9 * 3 / 4)
-            }
-            .frame(width: w, height: h)
-        }
     }
 }
