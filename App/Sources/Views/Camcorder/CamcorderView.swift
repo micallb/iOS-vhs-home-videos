@@ -78,6 +78,7 @@ struct LCDPanel: View {
                         .strokeBorder(LinearGradient(colors: [.black, .white.opacity(0.14)],
                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1.2))
                     .frame(width: w + bezel * 2, height: h + bezel * 2)
+                    .overlay(alignment: .topLeading) { TallyLamp(on: cam.recording).padding(4) }
                 ZStack {
                     ViewfinderScreen(renderer: cam.renderer)
                     ViewfinderOSD(width: w)
@@ -95,7 +96,7 @@ struct LCDPanel: View {
     }
 }
 
-/// The side of the camcorder: the format selector and the keys.
+/// The side of the camcorder: start/stop, the format selector, tape door and keys.
 struct ControlPanel: View {
     @Environment(Camcorder.self) var cam
     @Environment(AppSettings.self) var settings
@@ -118,16 +119,22 @@ struct ControlPanel: View {
             }
         }
         if vertical {
-            VStack(spacing: 18) {
-                FormatSelector(vertical: true)
+            VStack(spacing: 16) {
+                StartStopButton()
+                FormatSelector(vertical: false)
+                if cam.format != .pocket { TapeDoor() }
                 Spacer(minLength: 0)
-                keys
+                HStack(spacing: 8) { keys }
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
         } else {
-            VStack(spacing: 18) {
+            VStack(spacing: 16) {
                 FormatSelector(vertical: false)
+                HStack(spacing: 18) {
+                    if cam.format != .pocket { TapeDoor() } else { Spacer(minLength: 0) }
+                    StartStopButton()
+                }
                 HStack(spacing: 14) { keys }
                 Spacer(minLength: 0)
             }
@@ -137,6 +144,103 @@ struct ControlPanel: View {
 
     private func click() {
         if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8) }
+    }
+}
+
+/// The thumb button: a red-ringed START/STOP.
+struct StartStopButton: View {
+    @Environment(Camcorder.self) var cam
+    @Environment(AppSettings.self) var settings
+
+    var body: some View {
+        Button {
+            if settings.haptics { UIImpactFeedbackGenerator(style: .heavy).impactOccurred() }
+            cam.pressStartStop()
+        } label: {
+            VStack(spacing: 6) {
+                Text("START/STOP")
+                    .font(.system(size: 9, weight: .heavy).width(.condensed))
+                    .foregroundStyle(.white.opacity(0.7))
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.55, green: 0.06, blue: 0.05))
+                        .overlay(Circle().strokeBorder(LinearGradient(colors: [Color(red: 1, green: 0.4, blue: 0.35), .black.opacity(0.6)],
+                                                                      startPoint: .top, endPoint: .bottom), lineWidth: 1.5))
+                    Circle()
+                        .fill(RadialGradient(colors: [Color(white: 0.34), Color(white: 0.12)],
+                                             center: UnitPoint(x: 0.4, y: 0.3), startRadius: 0, endRadius: 30))
+                        .grain(0.2)
+                        .clipShape(Circle())
+                        .padding(7)
+                }
+                .frame(width: 62, height: 62)
+                .shadow(color: .black.opacity(0.7), radius: 4, y: 3)
+            }
+        }
+        .buttonStyle(KeyPress())
+        .accessibilityLabel(cam.recording ? "Stop recording" : "Start recording")
+    }
+}
+
+/// The cassette compartment: a little window shows the tape inside; EJECT opens it.
+struct TapeDoor: View {
+    @Environment(Camcorder.self) var cam
+    @Environment(TapeLibrary.self) var library
+    @Environment(AppSettings.self) var settings
+
+    var body: some View {
+        let tape = library.loaded
+        Button {
+            if settings.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { cam.ejectOrLoad() }
+        } label: {
+            VStack(spacing: 6) {
+                Text("EJECT \u{25B2}")
+                    .font(.system(size: 9, weight: .heavy).width(.condensed))
+                    .foregroundStyle(.white.opacity(0.7))
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(white: 0.20), Color(white: 0.11)], startPoint: .top, endPoint: .bottom))
+                        .grain(0.16)
+                        .overlay(
+                            VStack(spacing: 3) {
+                                ForEach(0..<4, id: \.self) { _ in
+                                    Rectangle().fill(Color.black.opacity(0.35)).frame(height: 1)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                            .padding(.bottom, 7)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    // the window
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color.black.opacity(0.85))
+                        .overlay {
+                            if let tape {
+                                ZStack {
+                                    CassetteStyle.shell(tape)
+                                    Rectangle()
+                                        .fill(CassetteStyle.labelPaper(tape.format))
+                                        .frame(height: 6)
+                                        .offset(y: -3)
+                                }
+                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            }
+                        }
+                        .overlay(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom))
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .frame(width: 54, height: 18)
+                        .offset(y: -8)
+                }
+                .frame(width: 84, height: 62)
+                .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.black.opacity(0.6), lineWidth: 1))
+                .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+            }
+        }
+        .buttonStyle(KeyPress())
+        .disabled(cam.recording || cam.finishing)
+        .accessibilityLabel(tape == nil ? "Tape compartment, empty. Load a tape" : "Eject tape")
     }
 }
 
@@ -211,7 +315,7 @@ struct FormatSelector: View {
     private func select(_ i: Int) {
         let all = TapeFormat.allCases
         let k = max(0, min(all.count - 1, i))
-        guard all[k] != cam.format else { return }
+        guard all[k] != cam.format, !cam.recording, !cam.finishing else { return }
         cam.format = all[k]
         if settings.haptics { UIImpactFeedbackGenerator(style: .heavy).impactOccurred(intensity: 0.9) }
     }
@@ -277,12 +381,28 @@ private struct KeyCap: View {
     }
 }
 
-private struct KeyPress: ButtonStyle {
+struct KeyPress: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.96 : 1)
             .brightness(configuration.isPressed ? -0.06 : 0)
             .offset(y: configuration.isPressed ? 1.5 : 0)
             .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+    }
+}
+
+/// The red REC tally lamp in the bezel.
+struct TallyLamp: View {
+    let on: Bool
+
+    var body: some View {
+        Circle()
+            .fill(on ? Color(red: 1, green: 0.16, blue: 0.1) : Color(red: 0.22, green: 0.05, blue: 0.05))
+            .overlay(Circle().fill(RadialGradient(colors: [.white.opacity(on ? 0.7 : 0.15), .clear],
+                                                  center: UnitPoint(x: 0.35, y: 0.3), startRadius: 0, endRadius: 3)))
+            .frame(width: 6, height: 6)
+            .shadow(color: on ? .red : .clear, radius: on ? 5 : 0)
+            .animation(.easeOut(duration: 0.12), value: on)
+            .accessibilityHidden(true)
     }
 }

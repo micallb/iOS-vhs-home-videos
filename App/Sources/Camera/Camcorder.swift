@@ -13,6 +13,8 @@ final class Camcorder {
         didSet {
             look.update { $0.format = format }
             UserDefaults.standard.set(format.rawValue, forKey: "format")
+            // A different machine: the tape that was in the old one comes out.
+            if let t = library.loaded, t.format != format { library.loadedID = nil }
         }
     }
     var dateStamp: Bool {
@@ -28,6 +30,13 @@ final class Camcorder {
     private(set) var live = false
     /// No camera or no GPU (the simulator, or a broken device).
     private(set) var broken = false
+    private(set) var recording = false
+    /// The last take is still being written out.
+    private(set) var finishing = false
+    /// Seconds into the current take.
+    private(set) var elapsed: Double = 0
+    /// A warning the camcorder flashes on its screen.
+    private(set) var message: String?
 
     @ObservationIgnored let camera = CameraController()
     @ObservationIgnored let renderer = LookRenderer()
@@ -36,8 +45,16 @@ final class Camcorder {
     @ObservationIgnored private let motionQueue = OperationQueue()
     @ObservationIgnored private var orientation: UIInterfaceOrientation = .portrait
     @ObservationIgnored private var wired = false
+    @ObservationIgnored let library: TapeLibrary
+    @ObservationIgnored let recorder = Recorder()
+    @ObservationIgnored let audioFX = CamcorderAudio()
+    @ObservationIgnored private let rateLock = NSLock()
+    @ObservationIgnored private var micRate: Double = 0
+    @ObservationIgnored private var take: (tape: UUID, file: String, started: Date)?
+    @ObservationIgnored private var tick: Timer?
 
-    init() {
+    init(library: TapeLibrary) {
+        self.library = library
         let d = UserDefaults.standard
         format = d.string(forKey: "format").flatMap(TapeFormat.init(rawValue:)) ?? .vhsc
         dateStamp = d.object(forKey: "dateStamp") == nil ? true : d.bool(forKey: "dateStamp")
@@ -72,13 +89,14 @@ final class Camcorder {
         startMotion()
     }
 
-    @MainActor func sleep() {
+    func sleep() {
+        stopRecording()
         camera.stop()
         motion.stopGyroUpdates()
         live = false
     }
 
-    @MainActor func wake() {
+    func wake() {
         guard cameraAccess == .granted, !broken else { return }
         camera.start()
         startMotion()
@@ -86,15 +104,15 @@ final class Camcorder {
     }
 
     /// Front camera for shooting yourself, back camera for everything else.
-    @MainActor func flipCamera() {
-        guard cameraAccess == .granted else { return }
+    func flipCamera() {
+        guard cameraAccess == .granted, !recording else { return }
         position = position == .back ? .front : .back
         camera.configure(position: position, audio: micAccess == .granted) { [weak self] found in
             if !found { self?.broken = true }
         }
     }
 
-    @MainActor func setInterfaceOrientation(_ o: UIInterfaceOrientation) {
+    func setInterfaceOrientation(_ o: UIInterfaceOrientation) {
         guard o != .unknown, o != orientation else { return }
         orientation = o
         camera.setOrientation(o)
@@ -107,10 +125,140 @@ final class Camcorder {
     private func wire() {
         guard !wired, let renderer else { return }
         wired = true
-        let look = self.look
+        let look = self.look, recorder = self.recorder, fx = self.audioFX
         camera.onVideo = { sample in
             guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
-            renderer.render(pb, input: look.current)
+            let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            if recorder.isActive {
+                renderer.render(pb, input: look.current) { out in recorder.appendVideo(out, at: time) }
+            } else {
+                renderer.render(pb, input: look.current)
+            }
+        }
+        camera.onAudio = { [weak self] sample in
+            if let d = CMSampleBufferGetFormatDescription(sample),
+               let a = CMAudioFormatDescriptionGetStreamBasicDescription(d) {
+                self?.noteMicRate(a.pointee.mSampleRate)
+            }
+            guard recorder.isActive else { return }
+            recorder.appendAudio(fx.process(sample, format: look.current.format) ?? sample)
+        }
+    }
+
+    private func noteMicRate(_ r: Double) {
+        rateLock.lock(); micRate = r.isFinite ? r : 0; rateLock.unlock()
+    }
+
+    private var currentMicRate: Double? {
+        rateLock.lock(); defer { rateLock.unlock() }
+        return micRate >= 8000 ? micRate : nil
+    }
+
+    // MARK: Tape and recording
+
+    /// The tape counter: where the tape is now.
+    var counter: Double {
+        (library.loaded?.used ?? 0) + (recording ? elapsed : 0)
+    }
+
+    /// Minutes of tape left, as the camcorder shows it.
+    var remainingMinutes: Int? {
+        guard let t = library.loaded else { return nil }
+        let left = t.remaining - (recording ? elapsed : 0)
+        return max(Int((left / 60).rounded(.down)), 0)
+    }
+
+    /// The tape door: takes the cassette out, or puts a fresh one in.
+    func ejectOrLoad() {
+        guard !recording, !finishing else { return }
+        if library.loadedID != nil {
+            library.loadedID = nil
+        } else {
+            library.loadedID = library.newTape(format: format).id
+        }
+    }
+
+    /// The pocket camera records into its own memory, which is always there.
+    private func pocketMemory() -> Tape {
+        if let t = library.loaded, t.format == .pocket { return t }
+        let t = library.tapes.first { $0.format == .pocket && !$0.isFull } ?? library.newTape(format: .pocket)
+        library.loadedID = t.id
+        return t
+    }
+
+    func pressStartStop() {
+        if recording {
+            stopRecording()
+            return
+        }
+        guard live, !finishing else { return }
+        let tape: Tape
+        if format == .pocket {
+            tape = pocketMemory()
+        } else {
+            guard let t = library.loaded, t.format == format else {
+                flash("NO TAPE")
+                return
+            }
+            tape = t
+        }
+        guard !tape.isFull else {
+            flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
+            return
+        }
+        let file = UUID().uuidString + ".mov"
+        let url = library.folder(for: tape.id).appendingPathComponent(file)
+        let fx = audioFX
+        camera.audioQueue.async { fx.reset() }
+        do {
+            try recorder.start(url: url, format: format, sampleRate: micAccess == .granted ? currentMicRate : nil)
+        } catch {
+            flash("CAUTION")
+            return
+        }
+        take = (tape.id, file, Date())
+        elapsed = 0
+        recording = true
+        tick?.invalidate()
+        tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
+            self?.tickFired()
+        }
+    }
+
+    func stopRecording() {
+        guard recording else { return }
+        recording = false
+        tick?.invalidate()
+        tick = nil
+        let current = take
+        take = nil
+        finishing = true
+        // Leaving the app mid-take still gets the file closed properly.
+        let bg = UIApplication.shared.beginBackgroundTask(withName: "finish take", expirationHandler: nil)
+        recorder.stop { [weak self] url, seconds in
+            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
+            guard let self else { return }
+            self.finishing = false
+            self.elapsed = 0
+            guard let current, url != nil, seconds >= 0.3 else { return }
+            self.library.append(Clip(file: current.file, duration: seconds, recordedAt: current.started), to: current.tape)
+        }
+    }
+
+    private func tickFired() {
+        guard recording, let current = take else { return }
+        let e = Date().timeIntervalSince(current.started)
+        elapsed = e.isFinite ? max(e, 0) : 0
+        if let t = library.tape(current.tape), elapsed >= t.remaining {
+            stopRecording()
+            flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
+        }
+    }
+
+    func flash(_ text: String) {
+        message = text
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) { [weak self] in
+            if self?.message == text { self?.message = nil }
         }
     }
 
