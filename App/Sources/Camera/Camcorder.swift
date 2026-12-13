@@ -168,14 +168,24 @@ final class Camcorder {
         return max(Int((left / 60).rounded(.down)), 0)
     }
 
-    /// The tape door: takes the cassette out, or puts a fresh one in.
+    /// Set when the empty tape door is opened: time to fetch a tape from the shelf.
+    var wantsShelf = false
+
+    /// The tape door: takes the cassette out, or (empty) asks for one from the shelf.
     func ejectOrLoad() {
         guard !recording, !finishing else { return }
         if library.loadedID != nil {
             library.loadedID = nil
         } else {
-            library.loadedID = library.newTape(format: format).id
+            wantsShelf = true
         }
+    }
+
+    /// Puts a tape from the shelf in, switching to the machine that takes it.
+    func insert(_ tape: Tape) {
+        guard !recording, !finishing else { return }
+        if format != tape.format { format = tape.format }
+        library.loadedID = tape.id
     }
 
     /// The pocket camera records into its own memory, which is always there.

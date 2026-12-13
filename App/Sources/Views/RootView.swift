@@ -5,27 +5,56 @@ struct RootView: View {
     @Environment(AppSettings.self) var settings
     @Environment(MotionLight.self) var light
     @Environment(Camcorder.self) var cam
+    @Environment(TapeLibrary.self) var library
     @Environment(\.scenePhase) var phase
     @State private var showMenu = false
+    @State private var showShelf = false
     @State private var poweredOn = false
+    @State private var inner = false
 
     var body: some View {
         GeometryReader { geo in
-            let inner = settings.isInner(geo.size)
+            let isInner = settings.isInner(geo.size)
             ZStack {
                 Backdrop()
-                CamcorderView(showMenu: { showMenu = true })
-                    .frame(maxWidth: inner ? min(geo.size.width, 900) : .infinity,
-                           maxHeight: inner ? min(geo.size.height, 900) : .infinity)
-                    .padding(inner ? 28 : 8)
+                if isInner {
+                    InnerLayout(size: geo.size, showMenu: { showMenu = true })
+                        .transition(.opacity)
+                } else {
+                    VStack(spacing: 0) {
+                        CamcorderView(showMenu: { showMenu = true })
+                            .padding(.horizontal, 8)
+                            .padding(.top, 8)
+                        ShelfPeek { showShelf = true }
+                            .frame(height: geo.size.width > geo.size.height ? 0 : 74)
+                            .opacity(geo.size.width > geo.size.height ? 0 : 1)
+                    }
+                    .transition(.opacity)
+                }
             }
-            .animation(.easeInOut(duration: 0.25), value: inner)
+            .animation(.easeInOut(duration: 0.25), value: isInner)
             .onChange(of: geo.size) { _, _ in updateOrientation() }
+            .onAppear { inner = isInner }
+            .onChange(of: isInner) { _, v in
+                inner = v
+                if v { showShelf = false }
+            }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showMenu) { SettingsView() }
+        .sheet(isPresented: $showShelf) {
+            ShelfView(onInserted: { showShelf = false })
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(.black)
+        }
+        .onChange(of: cam.wantsShelf) { _, want in
+            guard want else { return }
+            cam.wantsShelf = false
+            if !inner { showShelf = true }
+        }
         .task {
             guard !poweredOn else { return }
             poweredOn = true
@@ -43,6 +72,7 @@ struct RootView: View {
                 light.stop()
                 cam.sleep()
                 settings.save()
+                library.save()
             default: break
             }
         }
@@ -54,21 +84,70 @@ struct RootView: View {
     }
 }
 
-/// What everything sits on. One surface across the whole window, so the opened Duo
-/// reads as one table with no seam at the hinge.
-struct Backdrop: View {
+/// The opened Duo: the shelf on one side, the camcorder on the other, on one table.
+private struct InnerLayout: View {
+    let size: CGSize
+    let showMenu: () -> Void
+
     var body: some View {
-        Color(white: 0.06)
-            .overlay {
-                if let skin = Skin.image("backdrop") {
-                    Image(uiImage: skin).resizable().scaledToFill()
-                } else {
-                    RadialGradient(colors: [Color(white: 0.16), Color(white: 0.04)],
-                                   center: .init(x: 0.3, y: 0.2), startRadius: 0, endRadius: 900)
-                        .grain(0.08)
-                }
+        let wide = size.width >= size.height * 0.95
+        if wide {
+            HStack(spacing: 0) {
+                ShelfView()
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(14)
+                    .frame(width: size.width * 0.44)
+                CamcorderView(showMenu: showMenu)
+                    .padding(14)
             }
-            .clipped()
-            .ignoresSafeArea()
+        } else {
+            VStack(spacing: 0) {
+                ShelfView()
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .padding(14)
+                    .frame(height: size.height * 0.4)
+                CamcorderView(showMenu: showMenu)
+                    .padding(14)
+            }
+        }
+    }
+}
+
+/// The top of the tape shelf, just in reach below the camcorder. Tap it or pull it up.
+private struct ShelfPeek: View {
+    @Environment(TapeLibrary.self) var library
+    let open: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .bottom) {
+                ShelfBack()
+                HStack(alignment: .bottom, spacing: 3) {
+                    ForEach(library.tapes.filter { $0.format != .pocket }.prefix(14)) { t in
+                        CassetteSpine(tape: t)
+                            .opacity(library.loadedID == t.id ? 0.25 : 1)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 16)
+                .offset(y: 70)
+                WoodPlank()
+                    .frame(height: 14)
+                    .offset(y: -geo.size.height + 14)
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius: 14, topTrailingRadius: 14))
+            .contentShape(Rectangle())
+            .onTapGesture(perform: open)
+            .gesture(DragGesture(minimumDistance: 12).onEnded { g in
+                if g.translation.height < -20 { open() }
+            })
+            .accessibilityElement()
+            .accessibilityLabel("Tape shelf")
+            .accessibilityAddTraits(.isButton)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 10)
+        .ignoresSafeArea(edges: .bottom)
     }
 }
