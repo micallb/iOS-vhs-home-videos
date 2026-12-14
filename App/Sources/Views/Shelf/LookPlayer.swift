@@ -3,30 +3,32 @@ import Observation
 import QuartzCore
 import SwiftUI
 
-/// Plays a clip's original over and over with a look laid on live, picture and sound, so a
-/// look can be judged moving while its settings change.
+/// Plays a tape (or one clip) over and over with each clip's look laid on live, picture and
+/// sound: for judging a look while its settings change, and for watching a tape while it's
+/// put together.
 @Observable
 final class LookPlayer {
     private(set) var playing = false
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
+    /// Where each clip sits on the timeline.
+    private(set) var segments: [TapeComposer.Segment] = []
 
     @ObservationIgnored let renderer = LookRenderer()
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var output: AVPlayerItemVideoOutput?
     @ObservationIgnored private var link: CADisplayLink?
-    @ObservationIgnored private var clip: Clip?
-    @ObservationIgnored private var log: TakeLog?
+    @ObservationIgnored private var logs: [UUID: TakeLog] = [:]
     @ObservationIgnored private var soundTrack: AVAssetTrack?
     @ObservationIgnored private var frame: CVPixelBuffer?
     @ObservationIgnored private var frameTime: Double = 0
     @ObservationIgnored private var endObserver: NSObjectProtocol?
-    @ObservationIgnored private var soundFormat: TapeFormat??
+    @ObservationIgnored private var loads = 0
 
-    /// The look to show; changing it shows at once, even while paused.
-    @ObservationIgnored var look = ClipLook() {
+    /// One look for everything playing (the look editor's); nil: each clip its own.
+    @ObservationIgnored var lookOverride: ClipLook? {
         didSet {
-            if soundFormat != .some(look.format) { updateSound() }
+            if oldValue?.format != lookOverride?.format || (oldValue == nil) != (lookOverride == nil) { updateSound() }
             if !playing, let frame { draw(frame, at: frameTime) }
         }
     }
@@ -36,26 +38,43 @@ final class LookPlayer {
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
     }
 
-    func load(_ clip: Clip, url: URL) async {
-        guard FileManager.default.fileExists(atPath: url.path) else { return }
-        let asset = AVURLAsset(url: url)
-        let length = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
-        let track = (try? await asset.loadTracks(withMediaType: .audio))?.first
-        let log = TakeLog.load(for: url)
-        let item = AVPlayerItem(asset: asset)
+    /// Puts the tape on, at `start` seconds, playing or not.
+    func load(_ tape: Tape, library: TapeLibrary, at start: Double = 0, autoplay: Bool = true) async {
+        loads += 1
+        let mine = loads
+        guard let built = await TapeComposer.build(tape, library: library) else {
+            await MainActor.run {
+                guard mine == loads else { return }
+                player.replaceCurrentItem(with: nil)
+                output = nil
+                segments = []
+                duration = 0
+                position = 0
+                frame = nil
+                playing = false
+            }
+            return
+        }
+        var found: [UUID: TakeLog] = [:]
+        for seg in built.segments {
+            if let o = library.originalURL(of: seg.clip), let log = TakeLog.load(for: o) { found[seg.clip.id] = log }
+        }
+        let item = AVPlayerItem(asset: built.composition)
         let out = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ])
         item.add(out)
+        let logs = found
         await MainActor.run {
-            self.clip = clip
-            self.log = log
-            soundTrack = track
-            duration = length.isFinite ? max(length, 0) : 0
+            // A newer tape went on while this one was being put together.
+            guard mine == loads else { return }
+            self.logs = logs
+            segments = built.segments
+            soundTrack = built.audio
+            duration = built.duration.isFinite ? max(built.duration, 0) : 0
             output = out
             player.replaceCurrentItem(with: item)
-            soundFormat = nil
             updateSound()
             if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
             endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
@@ -66,7 +85,8 @@ final class LookPlayer {
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
             startLink()
-            play()
+            if start > 0 { seek(start) } else { position = 0 }
+            if autoplay { play() } else { pause() }
         }
     }
 
@@ -85,7 +105,7 @@ final class LookPlayer {
 
     func seek(_ t: Double) {
         guard t.isFinite, duration > 0 else { return }
-        let c = max(0, min(t, duration))
+        let c = max(0, min(t, max(duration - 0.05, 0)))
         position = c
         player.seek(to: CMTime(seconds: c, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
     }
@@ -99,15 +119,24 @@ final class LookPlayer {
         endObserver = nil
     }
 
-    /// The camcorder mic of the look's format on the sound (none for the original).
+    /// The look a clip plays with: the override, its own, or (shot before originals, the
+    /// look already in it) none laid on top.
+    private func look(for clip: Clip) -> ClipLook {
+        guard clip.original != nil else { return ClipLook(format: nil) }
+        return lookOverride ?? clip.currentLook
+    }
+
+    /// Each clip's camcorder mic on the sound (none for the original, or older takes).
     private func updateSound() {
-        soundFormat = .some(look.format)
         guard let item = player.currentItem else { return }
-        guard let track = soundTrack, let f = look.format else {
+        guard let track = soundTrack else {
             item.audioMix = nil
             return
         }
-        item.audioMix = LiveSound.mix(for: track, spans: [LiveSound.Span(start: 0, end: .greatestFiniteMagnitude, format: f)])
+        let spans = segments.map { seg in
+            LiveSound.Span(start: seg.start, end: seg.start + seg.duration, format: look(for: seg.clip).format)
+        }
+        item.audioMix = LiveSound.mix(for: track, spans: spans)
     }
 
     private func startLink() {
@@ -133,8 +162,9 @@ final class LookPlayer {
     }
 
     private func draw(_ pb: CVPixelBuffer, at t: Double) {
-        guard let renderer, let clip else { return }
-        var input = look.input(at: t, recordedAt: clip.recordedAt, log: log)
+        guard let renderer, let seg = segments.last(where: { $0.start <= t + 0.001 }) ?? segments.first else { return }
+        let clip = seg.clip
+        var input = look(for: clip).input(at: t - seg.start + clip.inPoint, recordedAt: clip.recordedAt, log: logs[clip.id])
         input.noHistory = !playing
         renderer.render(pb, input: input)
     }

@@ -31,7 +31,15 @@ enum TapeComposer {
             guard let duration = try? await asset.load(.duration), duration.isNumeric,
                   CMTimeGetSeconds(duration) > 0.05 else { continue }
             guard let v = (try? await asset.loadTracks(withMediaType: .video))?.first else { continue }
-            let range = CMTimeRange(start: .zero, duration: duration)
+            // The scene as trimmed on the tape, inside what the file really holds.
+            let whole = CMTimeGetSeconds(duration)
+            let from = min(clip.inPoint, max(whole - 0.05, 0))
+            let to = clip.isTrimmed ? min(clip.outPoint, whole) : whole
+            guard to - from > 0.05 else { continue }
+            let range = clip.isTrimmed
+                ? CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600),
+                              end: CMTime(seconds: to, preferredTimescale: 600))
+                : CMTimeRange(start: .zero, duration: duration)
             do {
                 try video.insertTimeRange(range, of: v, at: cursor)
             } catch {
@@ -40,9 +48,9 @@ enum TapeComposer {
             if let audio, let a = (try? await asset.loadTracks(withMediaType: .audio))?.first {
                 try? audio.insertTimeRange(range, of: a, at: cursor)
             }
-            let start = CMTimeGetSeconds(cursor), length = CMTimeGetSeconds(duration)
+            let start = CMTimeGetSeconds(cursor), length = CMTimeGetSeconds(range.duration)
             if start.isFinite, length.isFinite { segments.append(Segment(start: start, duration: length, clip: clip)) }
-            cursor = CMTimeAdd(cursor, duration)
+            cursor = CMTimeAdd(cursor, range.duration)
         }
         let total = CMTimeGetSeconds(cursor)
         guard total.isFinite, total > 0 else { return nil }

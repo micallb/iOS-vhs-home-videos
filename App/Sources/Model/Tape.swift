@@ -20,6 +20,23 @@ struct Clip: Codable, Identifiable, Hashable {
     var currentLook: ClipLook { look ?? ClipLook(format: format ?? .vhsc) }
     /// Shown and played as the original: no look at all.
     var showsOriginal: Bool { original != nil && look != nil && look?.format == nil }
+
+    /// Where the scene starts and ends on a tape, in seconds into the take (nil: the ends).
+    var trimStart: Double?
+    var trimEnd: Double?
+
+    private var whole: Double { duration.isFinite ? max(duration, 0) : 0 }
+    var inPoint: Double {
+        guard let t = trimStart, t.isFinite else { return 0 }
+        return max(0, min(t, whole))
+    }
+    var outPoint: Double {
+        guard let t = trimEnd, t.isFinite else { return whole }
+        return max(inPoint, min(t, whole))
+    }
+    /// How long it runs on the tape, trims and all.
+    var length: Double { max(outPoint - inPoint, 0) }
+    var isTrimmed: Bool { inPoint > 0.01 || outPoint < whole - 0.01 }
 }
 
 /// A cassette made up from clips (for the pocket camera, a memory card).
@@ -33,11 +50,25 @@ struct Tape: Codable, Identifiable, Hashable {
     var created = Date()
     /// Which shell colour this cassette came in.
     var shell: Int = 0
+    /// Still being put together: saved as it goes, not yet on the shelf.
+    var draft: Bool?
+    var isDraft: Bool { draft == true }
 
     var capacity: Double { Double(max(minutes, 1)) * 60 }
-    var used: Double {
-        let t = clips.reduce(0) { $0 + ($1.duration.isFinite ? max($1.duration, 0) : 0) }
-        return min(t, capacity)
+    /// Everything on it, trims and all.
+    var running: Double { clips.reduce(0) { $0 + $1.length } }
+    var used: Double { min(running, capacity) }
+    /// The shortest of its format's usual lengths it fits on, in minutes (or the whole
+    /// minutes it runs, when it's longer than the longest).
+    var fittedMinutes: Int {
+        let needed = Int((running / 60).rounded(.up))
+        return format.tapeLengths.first { $0 >= needed } ?? max(needed, format.tapeLengths.last ?? 60)
+    }
+    /// How many of its format's longest cassettes it takes.
+    var cassettesNeeded: Int {
+        let longest = Double(format.tapeLengths.last ?? 60) * 60
+        guard longest > 0, running.isFinite else { return 1 }
+        return max(1, Int((running / longest).rounded(.up)))
     }
     var remaining: Double { max(capacity - used, 0) }
     var isFull: Bool { remaining < 1 }

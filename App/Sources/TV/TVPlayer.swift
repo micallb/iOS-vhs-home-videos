@@ -229,7 +229,7 @@ extension TVPlayer {
             frame = pb
             return
         }
-        let input = seg.clip.currentLook.input(at: t - seg.start, recordedAt: seg.clip.recordedAt, log: logs[seg.clip.id])
+        let input = seg.clip.currentLook.input(at: t - seg.start + seg.clip.inPoint, recordedAt: seg.clip.recordedAt, log: logs[seg.clip.id])
         let sent = looker.render(pb, input: input) { [weak self] out in
             DispatchQueue.main.async { self?.frame = out }
         }

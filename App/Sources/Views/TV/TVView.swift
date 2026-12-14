@@ -38,7 +38,7 @@ struct TVView: View {
             tv.powerOn()
             await tv.load(tape, library: library)
             if let startClip, let i = tape.clips.firstIndex(where: { $0.id == startClip }) {
-                tv.cue(tape.clips[..<i].reduce(0.0) { $0 + max($1.duration, 0) })
+                tv.cue(tape.clips[..<i].reduce(0.0) { $0 + $1.length })
             }
             tv.play()
             show("PLAY")

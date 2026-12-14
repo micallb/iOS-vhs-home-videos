@@ -70,10 +70,14 @@ struct ClipRoll: View {
     @Environment(TapeLibrary.self) var library
     @Environment(AppSettings.self) var settings
     @Binding var selection: Set<UUID>
-    let play: (Clip) -> Void
-    let save: (Clip, _ original: Bool) -> Void
-    let delete: (Clip) -> Void
-    let changeLook: (Clip) -> Void
+    var play: (Clip) -> Void = { _ in }
+    var save: (Clip, _ original: Bool) -> Void = { _, _ in }
+    var delete: (Clip) -> Void = { _ in }
+    var changeLook: (Clip) -> Void = { _ in }
+    /// Only for choosing (adding scenes to a tape): no menu on the clips.
+    var pickOnly = false
+    /// Already chosen elsewhere (on the tape): shown, not choosable.
+    var taken: Set<UUID> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -89,8 +93,8 @@ struct ClipRoll: View {
     }
 
     private func group(_ f: TapeFormat, clips: [Clip]) -> some View {
-        let ids = Set(clips.map(\.id))
-        let all = ids.isSubset(of: selection)
+        let ids = Set(clips.map(\.id)).subtracting(taken)
+        let all = !ids.isEmpty && ids.isSubset(of: selection)
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text(f.legend)
@@ -119,7 +123,8 @@ struct ClipRoll: View {
     }
 
     private func cell(_ c: Clip) -> some View {
-        let on = selection.contains(c.id)
+        let on = selection.contains(c.id) || taken.contains(c.id)
+        let locked = taken.contains(c.id)
         return ClipThumbnail(clip: c)
             .aspectRatio(4 / 3, contentMode: .fit)
             .overlay(alignment: .bottomTrailing) {
@@ -146,21 +151,25 @@ struct ClipRoll: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Color.white : .clear, lineWidth: 2))
             .clipShape(RoundedRectangle(cornerRadius: 4))
+            .opacity(locked ? 0.4 : 1)
             .contentShape(Rectangle())
             .onTapGesture {
+                guard !locked else { return }
                 tick()
                 if on { selection.remove(c.id) } else { selection.insert(c.id) }
             }
             .contextMenu {
-                Button { play(c) } label: { Label("Play", systemImage: "play.fill") }
-                if c.original != nil {
-                    Button { changeLook(c) } label: { Label("Change Look", systemImage: "camera.filters") }
+                if !pickOnly {
+                    Button { play(c) } label: { Label("Play", systemImage: "play.fill") }
+                    if c.original != nil {
+                        Button { changeLook(c) } label: { Label("Change Look", systemImage: "camera.filters") }
+                    }
+                    Button { save(c, false) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+                    if c.original != nil {
+                        Button { save(c, true) } label: { Label("Save Original to Photos", systemImage: "photo.badge.arrow.down") }
+                    }
+                    Button(role: .destructive) { delete(c) } label: { Label("Delete", systemImage: "trash") }
                 }
-                Button { save(c, false) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
-                if c.original != nil {
-                    Button { save(c, true) } label: { Label("Save Original to Photos", systemImage: "photo.badge.arrow.down") }
-                }
-                Button(role: .destructive) { delete(c) } label: { Label("Delete", systemImage: "trash") }
             }
             .accessibilityElement()
             .accessibilityLabel(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + ", " + c.duration.counterText)

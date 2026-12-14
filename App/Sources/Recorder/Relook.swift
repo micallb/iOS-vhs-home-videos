@@ -7,7 +7,8 @@ import UIKit
 /// sound through the camcorder's mic, the take's fades and wobble from its log, the date as
 /// it was when it was shot. The original (no look) comes out cropped to 4:3 only.
 enum Relook {
-    static func render(original: URL, look: ClipLook, recordedAt: Date, to out: URL,
+    /// `from`/`to`: the part of the take to make, in seconds (nil: all of it).
+    static func render(original: URL, look: ClipLook, recordedAt: Date, from: Double = 0, until end: Double? = nil, to out: URL,
                        progress: @escaping (Double) -> Void = { _ in }) async -> Bool {
         guard FileManager.default.fileExists(atPath: original.path) else { return false }
         let format = look.format ?? .minidv
@@ -24,7 +25,8 @@ enum Relook {
         return await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 let ok = run(asset: asset, video: video, audio: audio, duration: duration, sampleRate: sampleRate,
-                             format: format, look: look, log: log, recordedAt: recordedAt, out: out, progress: progress)
+                             format: format, look: look, log: log, recordedAt: recordedAt,
+                             from: from.isFinite ? max(from, 0) : 0, end: end, out: out, progress: progress)
                 done.resume(returning: ok)
             }
         }
@@ -32,7 +34,8 @@ enum Relook {
 
     private static func run(asset: AVURLAsset, video: AVAssetTrack, audio: AVAssetTrack?, duration: Double,
                             sampleRate: Double, format: TapeFormat, look: ClipLook, log: TakeLog?,
-                            recordedAt: Date, out: URL, progress: @escaping (Double) -> Void) -> Bool {
+                            recordedAt: Date, from: Double, end: Double?, out: URL,
+                            progress: @escaping (Double) -> Void) -> Bool {
         guard let renderer = LookRenderer(), let reader = try? AVAssetReader(asset: asset) else { return false }
         let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -80,6 +83,13 @@ enum Relook {
         }
         if audioIn == nil { audioOut = nil }
 
+        if from > 0 || end != nil {
+            let stop = end.map { $0.isFinite ? $0 : duration } ?? duration
+            if stop > from + 0.05 {
+                reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600),
+                                               end: CMTime(seconds: stop, preferredTimescale: 600))
+            }
+        }
         guard reader.startReading() else { return false }
         // The first frame sets where the new file starts.
         guard let firstSample = videoOut.copyNextSampleBuffer() else {
@@ -110,7 +120,8 @@ enum Relook {
                 }
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample)
                 let secs = CMTimeGetSeconds(CMTimeSubtract(pts, first))
-                let s = secs.isFinite ? max(secs, 0) : 0
+                // Seconds into the take, wherever the scene starts.
+                let s = (secs.isFinite ? max(secs, 0) : 0) + from
                 let input = look.input(at: s, recordedAt: recordedAt, log: log)
                 let sema = DispatchSemaphore(value: 0)
                 var made: CVPixelBuffer?

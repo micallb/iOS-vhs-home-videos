@@ -132,44 +132,61 @@ final class TapeLibrary {
         removeUnheld(gone)
     }
 
-    /// Dubs the chosen clips onto tapes, in the order they were shot: each format onto its
-    /// own cassettes, as many as it takes, each the shortest usual length it fits on.
-    @discardableResult
-    func makeTapes(from ids: Set<UUID>) -> [Tape] {
+    /// A new tape to put together, with these clips on it in the order they were shot.
+    /// It's saved as it goes and sits with the work in progress until it's finished.
+    func newDraft(with ids: Set<UUID>, format fallback: TapeFormat) -> Tape {
         let chosen = clips.filter { ids.contains($0.id) }
-        var made: [Tape] = []
-        for format in TapeFormat.allCases {
-            let group = chosen.filter { ($0.format ?? .vhsc) == format }
-            guard !group.isEmpty else { continue }
-            let longest = Double(format.tapeLengths.last ?? 60) * 60
-            var current: [Clip] = []
-            var used = 0.0
-            func finish() {
-                guard !current.isEmpty else { return }
-                made.append(Self.cassette(format, current, seconds: used))
+        let f = chosen.first?.format ?? fallback
+        var t = Tape(format: f, minutes: f.tapeLengths.first ?? 60, label: Self.label(for: chosen), clips: chosen,
+                     shell: Int.random(in: 0..<(f == .pocket ? 1 : 4)), draft: true)
+        t.minutes = t.fittedMinutes
+        tapes.insert(t, at: 0)
+        save()
+        return t
+    }
+
+    /// Takes a finished tape to the shelf. Longer than its format's longest cassette, it
+    /// goes onto as many as it takes, in order, each the shortest length that holds its part.
+    @discardableResult
+    func finish(_ id: UUID) -> [Tape] {
+        guard let i = tapes.firstIndex(where: { $0.id == id }) else { return [] }
+        var t = tapes[i]
+        t.draft = nil
+        let longest = Double(t.format.tapeLengths.last ?? 60) * 60
+        var parts: [[Clip]] = []
+        var current: [Clip] = []
+        var used = 0.0
+        for c in t.clips {
+            if !current.isEmpty, used + c.length > longest {
+                parts.append(current)
                 current = []
                 used = 0
             }
-            for c in group {
-                let d = c.duration.isFinite ? max(c.duration, 0) : 0
-                if !current.isEmpty, used + d > longest { finish() }
-                current.append(c)
-                used += d
-            }
-            finish()
+            current.append(c)
+            used += c.length
         }
-        guard !made.isEmpty else { return [] }
-        tapes.insert(contentsOf: made.reversed(), at: 0)
+        if !current.isEmpty { parts.append(current) }
+        guard parts.count > 1 else {
+            t.minutes = t.fittedMinutes
+            tapes[i] = t
+            save()
+            return [t]
+        }
+        var made: [Tape] = []
+        for (n, part) in parts.enumerated() {
+            var piece = t
+            if n > 0 {
+                piece.id = UUID()
+                piece.shell = Int.random(in: 0..<(t.format == .pocket ? 1 : 4))
+            }
+            piece.clips = part
+            piece.label = t.label.isEmpty ? "" : "\(t.label) (\(n + 1))"
+            piece.minutes = piece.fittedMinutes
+            made.append(piece)
+        }
+        tapes.replaceSubrange(i...i, with: made)
         save()
         return made
-    }
-
-    private static func cassette(_ format: TapeFormat, _ clips: [Clip], seconds: Double) -> Tape {
-        let needed = Int((seconds / 60).rounded(.up))
-        let minutes = format.tapeLengths.first { $0 >= needed } ?? max(needed, format.tapeLengths.last ?? 60)
-        let shells = format == .pocket ? 1 : 4
-        return Tape(format: format, minutes: max(minutes, 1), label: label(for: clips), clips: clips,
-                    shell: Int.random(in: 0..<shells))
     }
 
     /// What you'd write on the label: when it was shot.

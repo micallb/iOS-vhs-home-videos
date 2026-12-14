@@ -96,13 +96,13 @@ struct LookEditor: View {
         .task {
             guard let first = clips.first else { return }
             look = first.currentLook
-            player.look = look
+            player.lookOverride = look
             ready = true
             // The camera rests while the clip plays, as it does for the TV.
             cam.sleep()
-            await player.load(first, url: library.url(of: first))
+            await player.load(Tape(format: first.format ?? .vhsc, minutes: 60, clips: [first]), library: library)
         }
-        .onChange(of: look) { _, v in player.look = v }
+        .onChange(of: look) { _, v in player.lookOverride = v }
         .onDisappear {
             player.stop()
             cam.wake()

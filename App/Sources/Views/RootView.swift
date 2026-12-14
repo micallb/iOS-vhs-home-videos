@@ -150,7 +150,7 @@ private struct ShelfPeek: View {
             ZStack(alignment: .bottom) {
                 ShelfBack()
                 HStack(alignment: .bottom, spacing: 3) {
-                    ForEach(library.tapes.filter { $0.format != .pocket }.prefix(14)) { t in
+                    ForEach(library.tapes.filter { $0.format != .pocket && !$0.isDraft }.prefix(14)) { t in
                         CassetteSpine(tape: t)
                     }
                     Spacer(minLength: 0)

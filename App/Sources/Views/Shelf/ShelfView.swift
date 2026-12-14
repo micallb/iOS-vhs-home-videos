@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Everything you've shot, and under it your tapes on wooden shelves, spines out. Choose
-/// clips and MAKE TAPE dubs them onto cassettes of the format they were shot in. Tap a
-/// spine to take the tape down.
+/// Tapes being put together, everything you've shot, and under it your finished tapes on
+/// wooden shelves, spines out. Choose clips and MAKE TAPE starts a tape with them in the
+/// tape editor; NEW TAPE starts an empty one. Tap a spine to take the tape down.
 struct ShelfView: View {
     @Environment(TapeLibrary.self) var library
     @Environment(Camcorder.self) var cam
@@ -16,9 +16,11 @@ struct ShelfView: View {
     @State private var problem: String?
     @State private var editing: LookRequest?
     @State private var askSave = false
+    @State private var building: EditTape?
+    @State private var dropDraft: UUID?
 
     private var rows: [TapeFormat] {
-        TapeFormat.allCases.filter { f in library.tapes.contains { $0.format == f } }
+        TapeFormat.allCases.filter { f in library.tapes.contains { $0.format == f && !$0.isDraft } }
     }
 
     var body: some View {
@@ -26,6 +28,8 @@ struct ShelfView: View {
             ShelfBack()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
+                    InProgress(open: { building = EditTape(id: $0) }, start: newTape,
+                               delete: { dropDraft = $0 })
                     ClipRoll(selection: $chosen, play: { c in play([c]) }, save: { c, original in save([c], original: original) },
                              delete: { c in confirmDelete = [c.id] },
                              changeLook: { c in editing = LookRequest(clips: [c]) })
@@ -40,6 +44,9 @@ struct ShelfView: View {
                 .padding(.vertical, 12)
                 .padding(.bottom, chosen.isEmpty ? 0 : 90)
             }
+            .fullScreenCover(item: $building) { r in
+                TapeEditor(tapeID: r.id)
+            }
             if !chosen.isEmpty {
                 actions
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -51,6 +58,10 @@ struct ShelfView: View {
                     .transition(.opacity)
                 TapeDetail(tape: tape, close: close,
                            play: { clip in playing = PlayRequest(tape: tape, clip: clip) },
+                           edit: {
+                               selected = nil
+                               building = EditTape(id: tape.id)
+                           },
                            canPlay: !cam.recording && !cam.finishing)
                 .padding(18)
                 .frame(maxHeight: .infinity)
@@ -95,6 +106,16 @@ struct ShelfView: View {
             }
             Button("Cancel", role: .cancel) {}
         }
+        .confirmationDialog("Throw this tape away?", isPresented: Binding(get: { dropDraft != nil }, set: { if !$0 { dropDraft = nil } }),
+                            titleVisibility: .visible) {
+            Button("Throw Away", role: .destructive) {
+                if let id = dropDraft { library.delete(id) }
+                dropDraft = nil
+            }
+            Button("Keep", role: .cancel) { dropDraft = nil }
+        } message: {
+            Text("The videos stay in your camera.")
+        }
     }
 
     private var deleteTitle: String {
@@ -107,10 +128,9 @@ struct ShelfView: View {
         HStack(spacing: 12) {
             RubberButton(legend: "MAKE TAPE", lit: nil) {
                 click()
-                let made = library.makeTapes(from: chosen)
+                let t = library.newDraft(with: chosen, format: cam.format)
                 chosen = []
-                if settings.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-                if made.count == 1, let t = made.first { selected = t.id }
+                building = EditTape(id: t.id)
             }
             RubberButton(legend: "PLAY", lit: nil) {
                 click()
@@ -150,7 +170,7 @@ struct ShelfView: View {
     private func play(_ clips: [Clip]) {
         guard !clips.isEmpty, !cam.recording, !cam.finishing else { return }
         let f = clips.first?.format ?? cam.format
-        let seconds = clips.reduce(0.0) { $0 + ($1.duration.isFinite ? max($1.duration, 0) : 0) }
+        let seconds = clips.reduce(0.0) { $0 + $1.length }
         let minutes = max(Int((seconds / 60).rounded(.up)), f.tapeLengths.last ?? 60)
         playing = PlayRequest(tape: Tape(format: f, minutes: minutes, clips: clips), clip: nil)
     }
@@ -178,6 +198,13 @@ struct ShelfView: View {
         }
     }
 
+    /// An empty tape, straight into the editor to choose what goes on it.
+    private func newTape() {
+        click()
+        let t = library.newDraft(with: [], format: cam.format)
+        building = EditTape(id: t.id)
+    }
+
     private func pick(_ t: Tape) {
         if settings.haptics { UISelectionFeedbackGenerator().selectionChanged() }
         selected = t.id
@@ -187,6 +214,94 @@ struct ShelfView: View {
 
     private func click() {
         if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8) }
+    }
+}
+
+/// A tape open in the tape editor.
+struct EditTape: Identifiable {
+    let id: UUID
+}
+
+/// Tapes still being put together, each with its first scene showing and its label written
+/// under it. NEW TAPE starts another.
+private struct InProgress: View {
+    @Environment(TapeLibrary.self) var library
+    let open: (UUID) -> Void
+    let start: () -> Void
+    let delete: (UUID) -> Void
+
+    var body: some View {
+        let drafts = library.tapes.filter(\.isDraft)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(drafts.isEmpty ? "TAPES" : "IN PROGRESS")
+                    .font(.system(size: 13, weight: .heavy).width(.condensed))
+                    .foregroundStyle(.white.opacity(0.8))
+                Spacer()
+                Button(action: start) {
+                    Label("NEW TAPE", systemImage: "plus")
+                        .font(.system(size: 11, weight: .heavy).width(.condensed))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color(red: 0.86, green: 0.1, blue: 0.08)))
+                }
+                .accessibilityLabel("New tape")
+            }
+            .padding(.horizontal, 16)
+            if !drafts.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(drafts) { t in
+                            DraftCard(tape: t)
+                                .onTapGesture { open(t.id) }
+                                .contextMenu {
+                                    Button { open(t.id) } label: { Label("Open", systemImage: "film.stack") }
+                                    Button(role: .destructive) { delete(t.id) } label: { Label("Throw Away", systemImage: "trash") }
+                                }
+                                .accessibilityElement()
+                                .accessibilityLabel((t.label.isEmpty ? "Untitled tape" : t.label) + ", \(t.clips.count) scenes, in progress")
+                                .accessibilityAddTraits(.isButton)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .padding(.top, 14)
+    }
+}
+
+/// A tape in progress: the first scene, and a paper strip with its label and running time.
+private struct DraftCard: View {
+    let tape: Tape
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Group {
+                if let first = tape.clips.first {
+                    ClipThumbnail(clip: first)
+                } else {
+                    Color.black.overlay(Image(systemName: "film").foregroundStyle(.white.opacity(0.35)))
+                }
+            }
+            .frame(width: 140, height: 105)
+            .clipped()
+            VStack(alignment: .leading, spacing: 1) {
+                Handwriting(text: tape.label.isEmpty ? "untitled" : tape.label, size: 14)
+                    .lineLimit(1)
+                Handwriting(text: "\(tape.clips.count) \(tape.clips.count == 1 ? "scene" : "scenes")  \(tape.running.counterText)",
+                            size: 12, color: Color(white: 0.35))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.97, green: 0.96, blue: 0.93))
+        }
+        .frame(width: 140)
+        .clipShape(RoundedRectangle(cornerRadius: 4))
+        .shadow(color: .black.opacity(0.5), radius: 4, y: 2)
     }
 }
 
@@ -211,7 +326,7 @@ private struct ShelfRow: View {
     let pick: (Tape) -> Void
 
     var body: some View {
-        let tapes = library.tapes.filter { $0.format == format }
+        let tapes = library.tapes.filter { $0.format == format && !$0.isDraft }
         let h = CassetteSpine.size(format).height
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -297,6 +412,7 @@ struct TapeDetail: View {
     let tape: Tape
     let close: () -> Void
     let play: (UUID?) -> Void
+    var edit: () -> Void = {}
     var canPlay = false
     @State private var label = ""
     @State private var confirmErase = false
@@ -317,6 +433,10 @@ struct TapeDetail: View {
                         click()
                         play(nil)
                     }
+                }
+                RubberButton(legend: "EDIT", lit: nil) {
+                    click()
+                    edit()
                 }
                 if !tape.clips.isEmpty {
                     RubberButton(legend: "SAVE", lit: saving || saved) {
@@ -408,7 +528,7 @@ struct IndexCard: View {
                         HStack {
                             Handwriting(text: "\(i + 1).  \(f.string(from: clip.recordedAt))", size: 14)
                             Spacer()
-                            Handwriting(text: clip.duration.counterText, size: 14)
+                            Handwriting(text: clip.length.counterText, size: 14)
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { pick(clip) }
