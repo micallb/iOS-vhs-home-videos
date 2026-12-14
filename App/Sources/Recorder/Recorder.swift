@@ -36,30 +36,7 @@ final class Recorder {
         try? FileManager.default.removeItem(at: url)
         guard let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { throw Failure.writer }
         let (width, height) = format.outputSize
-        let bitrate: Int
-        switch format {
-        case .vhsc: bitrate = 3_000_000
-        case .hi8: bitrate = 4_500_000
-        case .minidv: bitrate = 8_000_000
-        case .pocket: bitrate = 1_400_000
-        }
-        let video: [String: Any] = [
-            AVVideoCodecKey: AVVideoCodecType.h264,
-            AVVideoWidthKey: width,
-            AVVideoHeightKey: height,
-            AVVideoColorPropertiesKey: [
-                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
-                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
-                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
-            ],
-            AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: bitrate,
-                AVVideoExpectedSourceFrameRateKey: 30,
-                AVVideoMaxKeyFrameIntervalKey: 30,
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
-            ],
-        ]
-        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: video)
+        let vIn = AVAssetWriterInput(mediaType: .video, outputSettings: Self.videoSettings(format))
         vIn.expectsMediaDataInRealTime = true
         let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -100,6 +77,44 @@ final class Recorder {
             audioRate = rate
         }
         setActive(true)
+    }
+
+    /// The tape's picture: the format's frame size and roughly its bandwidth.
+    static func videoSettings(_ format: TapeFormat) -> [String: Any] {
+        let (width, height) = format.outputSize
+        let bitrate: Int
+        switch format {
+        case .vhsc: bitrate = 3_000_000
+        case .hi8: bitrate = 4_500_000
+        case .minidv: bitrate = 8_000_000
+        case .pocket: bitrate = 1_400_000
+        }
+        return [
+            AVVideoCodecKey: AVVideoCodecType.h264,
+            AVVideoWidthKey: width,
+            AVVideoHeightKey: height,
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
+            AVVideoCompressionPropertiesKey: [
+                AVVideoAverageBitRateKey: bitrate,
+                AVVideoExpectedSourceFrameRateKey: 30,
+                AVVideoMaxKeyFrameIntervalKey: 30,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+            ],
+        ]
+    }
+
+    /// The tape's sound.
+    static func audioSettings(_ format: TapeFormat, sampleRate: Double) -> [String: Any] {
+        [
+            AVFormatIDKey: kAudioFormatMPEG4AAC,
+            AVNumberOfChannelsKey: 1,
+            AVSampleRateKey: sampleRate,
+            AVEncoderBitRateKey: format == .minidv ? 128_000 : 96_000,
+        ]
     }
 
     func appendVideo(_ pb: CVPixelBuffer, at time: CMTime) {

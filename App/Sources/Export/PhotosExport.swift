@@ -6,7 +6,8 @@ import Photos
 enum PhotosExport {
     enum Outcome { case saved, denied, failed }
 
-    static func save(tape: Tape, clip clipID: UUID?, library: TapeLibrary) async -> Outcome {
+    /// `original`: the camera's own full-quality file instead of the tape (one clip only).
+    static func save(tape: Tape, clip clipID: UUID?, library: TapeLibrary, original: Bool = false) async -> Outcome {
         let current = PHPhotoLibrary.authorizationStatus(for: .addOnly)
         let status: PHAuthorizationStatus
         if current == .notDetermined {
@@ -20,7 +21,12 @@ enum PhotosExport {
         var temporary: URL?
         let date: Date
         if let clipID, let clip = tape.clips.first(where: { $0.id == clipID }) {
-            file = library.url(of: clip, on: tape)
+            if original {
+                guard let o = library.originalURL(of: clip) else { return .failed }
+                file = o
+            } else {
+                file = library.url(of: clip, on: tape)
+            }
             date = clip.recordedAt
             guard FileManager.default.fileExists(atPath: file.path) else { return .failed }
         } else {

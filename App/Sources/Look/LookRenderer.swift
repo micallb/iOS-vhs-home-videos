@@ -18,6 +18,10 @@ struct LookInput {
     var night = false
     /// The viewfinder is a little black-and-white tube (the tape still gets colour).
     var monoFinder = false
+    /// How strongly the look is laid on.
+    var tweaks = LookTweaks()
+    /// The date to burn in; nil is now (re-rendering a clip gives the time it was shot).
+    var stampDate: Date?
 }
 
 /// Thread-safe holder for the current LookInput (UI writes, video queue reads).
@@ -152,14 +156,17 @@ final class LookRenderer {
 
     /// Runs one camera frame through the look. Call on the camera's video queue.
     /// `finished` gets the processed frame once the GPU is done with it.
-    func render(_ camera: CVPixelBuffer, input: LookInput, finished: ((CVPixelBuffer) -> Void)? = nil) {
+    /// Returns whether the frame went to the GPU; `finished` is called only if it did and
+    /// the GPU got through it.
+    @discardableResult
+    func render(_ camera: CVPixelBuffer, input: LookInput, finished: ((CVPixelBuffer) -> Void)? = nil) -> Bool {
         let sw = CGFloat(CVPixelBufferGetWidth(camera)), sh = CGFloat(CVPixelBufferGetHeight(camera))
-        guard sw >= 2, sh >= 2, let cam = wrap(camera) else { return }
+        guard sw >= 2, sh >= 2, let cam = wrap(camera) else { return false }
         let format = input.format
         let (ow, oh) = format.outputSize
         guard let out = makeOutput(width: ow, height: oh),
               let srcTex = sourceTarget(width: ow, height: oh),
-              let cmd = queue.makeCommandBuffer() else { return }
+              let cmd = queue.makeCommandBuffer() else { return false }
 
         // 4:3 crop from the middle of the sensor, narrowed by the zoom.
         let aspect = CGFloat(ow) / CGFloat(oh)
@@ -172,8 +179,8 @@ final class LookRenderer {
         su.cropX = (1 - su.cropW) / 2; su.cropY = (1 - su.cropH) / 2
         su.outW = Float(ow); su.outH = Float(oh)
 
-        let now = Date().addingTimeInterval(input.clockOffset.isFinite ? input.clockOffset : 0)
-        if input.stampOn, let st = stampTexture(format: format, date: now) {
+        let now = input.stampDate ?? Date().addingTimeInterval(input.clockOffset.isFinite ? input.clockOffset : 0)
+        if input.stampOn, input.tweaks.stamp, let st = stampTexture(format: format, date: now) {
             let w = Float(st.width) / Float(ow), h = Float(st.height) / Float(oh)
             let mx: Float = format == .pocket ? 0.05 : 0.07, my: Float = format == .pocket ? 0.06 : 0.08
             su.stampW = w; su.stampH = h
@@ -186,7 +193,7 @@ final class LookRenderer {
         pass1.colorAttachments[0].texture = srcTex
         pass1.colorAttachments[0].loadAction = .dontCare
         pass1.colorAttachments[0].storeAction = .store
-        guard let e1 = cmd.makeRenderCommandEncoder(descriptor: pass1) else { return }
+        guard let e1 = cmd.makeRenderCommandEncoder(descriptor: pass1) else { return false }
         e1.setRenderPipelineState(sourcePipeline)
         e1.setFragmentTexture(cam.texture, index: 0)
         e1.setFragmentTexture(su.stampOn > 0 ? stamp?.texture : cam.texture, index: 1)
@@ -198,14 +205,14 @@ final class LookRenderer {
         if frameCount > 1_000_000 { frameCount = 0 }
         let t = Float(CACurrentMediaTime() - start).truncatingRemainder(dividingBy: 10_000)
         let prev = previous
-        var tu = TapeUniforms(format.look, width: ow, height: oh, time: t, frame: frameCount,
+        var tu = TapeUniforms(input.tweaks.apply(format.look), width: ow, height: oh, time: t, frame: frameCount,
                               skew: input.skew, hasPrev: prev != nil,
                               fade: input.fade, night: input.night)
         let pass2 = MTLRenderPassDescriptor()
         pass2.colorAttachments[0].texture = out.texture
         pass2.colorAttachments[0].loadAction = .dontCare
         pass2.colorAttachments[0].storeAction = .store
-        guard let e2 = cmd.makeRenderCommandEncoder(descriptor: pass2) else { return }
+        guard let e2 = cmd.makeRenderCommandEncoder(descriptor: pass2) else { return false }
         e2.setRenderPipelineState(tapePipeline)
         e2.setFragmentTexture(srcTex, index: 0)
         e2.setFragmentTexture(prev?.texture ?? srcTex, index: 1)
@@ -239,6 +246,7 @@ final class LookRenderer {
         }
         cmd.commit()
         previous = out
+        return true
     }
 
     // MARK: Textures

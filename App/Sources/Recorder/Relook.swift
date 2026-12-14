@@ -1,0 +1,275 @@
+import AVFoundation
+import CoreImage
+import Foundation
+import UIKit
+
+/// Makes a clip's tape again from its original, with a different look: picture through the
+/// look renderer, sound through the camcorder's mic, the take's fades and wobble from its
+/// log, the date as it was when it was shot.
+enum Relook {
+    static func render(original: URL, look: ClipLook, recordedAt: Date, to out: URL,
+                       progress: @escaping (Double) -> Void = { _ in }) async -> Bool {
+        guard let format = look.format, FileManager.default.fileExists(atPath: original.path) else { return false }
+        let asset = AVURLAsset(url: original)
+        guard let video = (try? await asset.loadTracks(withMediaType: .video))?.first else { return false }
+        let audio = (try? await asset.loadTracks(withMediaType: .audio))?.first
+        let duration = (try? await asset.load(.duration)).map(CMTimeGetSeconds) ?? 0
+        var sampleRate = 44_100.0
+        if let audio, let desc = (try? await audio.load(.formatDescriptions))?.first,
+           let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(desc), asbd.pointee.mSampleRate >= 8000 {
+            sampleRate = asbd.pointee.mSampleRate
+        }
+        let log = TakeLog.load(for: original)
+        let tweaks = look.tweaks.safe
+        return await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .userInitiated).async {
+                let ok = run(asset: asset, video: video, audio: audio, duration: duration, sampleRate: sampleRate,
+                             format: format, tweaks: tweaks, log: log, recordedAt: recordedAt, out: out, progress: progress)
+                done.resume(returning: ok)
+            }
+        }
+    }
+
+    private static func run(asset: AVURLAsset, video: AVAssetTrack, audio: AVAssetTrack?, duration: Double,
+                            sampleRate: Double, format: TapeFormat, tweaks: LookTweaks, log: TakeLog?,
+                            recordedAt: Date, out: URL, progress: @escaping (Double) -> Void) -> Bool {
+        guard let renderer = LookRenderer(), let reader = try? AVAssetReader(asset: asset) else { return false }
+        let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ])
+        videoOut.alwaysCopiesSampleData = false
+        guard reader.canAdd(videoOut) else { return false }
+        reader.add(videoOut)
+        var audioOut: AVAssetReaderTrackOutput?
+        if let audio {
+            let o = AVAssetReaderTrackOutput(track: audio, outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVLinearPCMBitDepthKey: 16,
+                AVLinearPCMIsFloatKey: false,
+                AVLinearPCMIsBigEndianKey: false,
+                AVLinearPCMIsNonInterleaved: false,
+            ])
+            if reader.canAdd(o) {
+                reader.add(o)
+                audioOut = o
+            }
+        }
+
+        try? FileManager.default.removeItem(at: out)
+        guard let writer = try? AVAssetWriter(outputURL: out, fileType: .mov) else { return false }
+        let (w, h) = format.outputSize
+        let videoIn = AVAssetWriterInput(mediaType: .video, outputSettings: Recorder.videoSettings(format))
+        videoIn.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoIn, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey as String: w,
+            kCVPixelBufferHeightKey as String: h,
+        ])
+        guard writer.canAdd(videoIn) else { return false }
+        writer.add(videoIn)
+        var audioIn: AVAssetWriterInput?
+        if audioOut != nil {
+            let a = AVAssetWriterInput(mediaType: .audio, outputSettings: Recorder.audioSettings(format, sampleRate: sampleRate))
+            a.expectsMediaDataInRealTime = false
+            if writer.canAdd(a) {
+                writer.add(a)
+                audioIn = a
+            }
+        }
+        if audioIn == nil { audioOut = nil }
+
+        guard reader.startReading() else { return false }
+        // The first frame sets where the new file starts.
+        guard let firstSample = videoOut.copyNextSampleBuffer() else {
+            reader.cancelReading()
+            return false
+        }
+        let first = CMSampleBufferGetPresentationTimeStamp(firstSample)
+        guard first.isValid, writer.startWriting() else {
+            reader.cancelReading()
+            return false
+        }
+        writer.startSession(atSourceTime: first)
+
+        let group = DispatchGroup()
+        let state = RelookState(first: firstSample)
+
+        // Picture
+        group.enter()
+        let vq = DispatchQueue(label: "homegrain.relook.video")
+        videoIn.requestMediaDataWhenReady(on: vq) {
+            while videoIn.isReadyForMoreMediaData, !state.videoDone {
+                let next = state.takePending() ?? videoOut.copyNextSampleBuffer()
+                guard !state.broken, let sample = next, let pb = CMSampleBufferGetImageBuffer(sample) else {
+                    state.videoDone = true
+                    videoIn.markAsFinished()
+                    group.leave()
+                    return
+                }
+                let pts = CMSampleBufferGetPresentationTimeStamp(sample)
+                let secs = CMTimeGetSeconds(CMTimeSubtract(pts, first))
+                let s = secs.isFinite ? max(secs, 0) : 0
+                let moment: (skew: Float, fade: Float, night: Bool) = log?.at(s) ?? (skew: 0, fade: 0, night: false)
+                var input = LookInput()
+                input.format = format
+                input.stampOn = true
+                input.skew = moment.skew
+                input.fade = moment.fade
+                input.night = moment.night
+                input.tweaks = tweaks
+                input.stampDate = recordedAt.addingTimeInterval(s)
+                let sema = DispatchSemaphore(value: 0)
+                var made: CVPixelBuffer?
+                let sent = renderer.render(pb, input: input) { outPB in
+                    made = outPB
+                    sema.signal()
+                }
+                // The GPU stops when the app goes to the background: give up rather than hang.
+                guard sent, sema.wait(timeout: .now() + 3) == .success, let made else {
+                    state.fail()
+                    continue
+                }
+                if !adaptor.append(made, withPresentationTime: pts) {
+                    state.fail()
+                    continue
+                }
+                if duration > 0 { progress(min(s / duration, 1)) }
+            }
+        }
+
+        // Sound
+        if let audioOut, let audioIn {
+            group.enter()
+            let fx = CamcorderAudio()
+            let aq = DispatchQueue(label: "homegrain.relook.audio")
+            audioIn.requestMediaDataWhenReady(on: aq) {
+                while audioIn.isReadyForMoreMediaData, !state.audioDone {
+                    guard !state.broken, let sample = audioOut.copyNextSampleBuffer() else {
+                        state.audioDone = true
+                        audioIn.markAsFinished()
+                        group.leave()
+                        return
+                    }
+                    if !audioIn.append(fx.process(sample, format: format) ?? sample) {
+                        state.fail()
+                    }
+                }
+            }
+        }
+
+        group.wait()
+        if state.broken || reader.status == .failed || writer.status == .failed {
+            reader.cancelReading()
+            writer.cancelWriting()
+            try? FileManager.default.removeItem(at: out)
+            return false
+        }
+        let finished = DispatchSemaphore(value: 0)
+        writer.finishWriting { finished.signal() }
+        finished.wait()
+        guard writer.status == .completed else {
+            try? FileManager.default.removeItem(at: out)
+            return false
+        }
+        return true
+    }
+}
+
+/// Where a re-render has got to, shared by its picture and sound queues. Each flag is
+/// touched by one queue only; `broken` by both, under the lock.
+private final class RelookState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var failed = false
+    private var pending: CMSampleBuffer?
+    var videoDone = false
+    var audioDone = false
+
+    init(first: CMSampleBuffer) { pending = first }
+
+    var broken: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return failed
+    }
+
+    func fail() {
+        lock.lock(); failed = true; lock.unlock()
+    }
+
+    func takePending() -> CMSampleBuffer? {
+        defer { pending = nil }
+        return pending
+    }
+}
+
+/// One still from a clip's original, shown with a look as it's being chosen.
+final class LookPreview {
+    private let queue = DispatchQueue(label: "homegrain.preview")
+    private let renderer = LookRenderer()
+    private let context = CIContext()
+    private var source: CVPixelBuffer?
+    private var generation = 0
+
+    /// Reads a frame a moment into the original.
+    func load(_ original: URL) async -> UIImage? {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: original))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 1920, height: 1920)
+        var still = try? await gen.image(at: CMTime(value: 1, timescale: 1)).image
+        if still == nil { still = try? await gen.image(at: .zero).image }
+        guard let cg = still else { return nil }
+        let pb = Self.pixelBuffer(cg)
+        queue.sync { source = pb }
+        return UIImage(cgImage: cg)
+    }
+
+    /// The still with this look; the newest request wins.
+    func render(_ look: ClipLook, date: Date, _ done: @escaping (UIImage?) -> Void) {
+        queue.async { [self] in
+            generation += 1
+            let mine = generation
+            guard let format = look.format, let source, let renderer else {
+                DispatchQueue.main.async { done(nil) }
+                return
+            }
+            var input = LookInput()
+            input.format = format
+            input.tweaks = look.tweaks.safe
+            input.stampDate = date
+            let sema = DispatchSemaphore(value: 0)
+            var made: CVPixelBuffer?
+            let sent = renderer.render(source, input: input) { out in
+                made = out
+                sema.signal()
+            }
+            guard sent, sema.wait(timeout: .now() + 2) == .success, let made, mine == generation else { return }
+            let ci = CIImage(cvPixelBuffer: made)
+            guard let cg = context.createCGImage(ci, from: ci.extent) else { return }
+            let img = UIImage(cgImage: cg)
+            DispatchQueue.main.async { done(img) }
+        }
+    }
+
+    private static func pixelBuffer(_ cg: CGImage) -> CVPixelBuffer? {
+        let w = cg.width, h = cg.height
+        guard w >= 2, h >= 2 else { return nil }
+        let attrs: [String: Any] = [
+            kCVPixelBufferMetalCompatibilityKey as String: true,
+            kCVPixelBufferCGImageCompatibilityKey as String: true,
+            kCVPixelBufferCGBitmapContextCompatibilityKey as String: true,
+            kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any](),
+        ]
+        var pb: CVPixelBuffer?
+        guard CVPixelBufferCreate(kCFAllocatorDefault, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess,
+              let pb else { return nil }
+        CVPixelBufferLockBaseAddress(pb, [])
+        defer { CVPixelBufferUnlockBaseAddress(pb, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(pb), width: w, height: h, bitsPerComponent: 8,
+                                  bytesPerRow: CVPixelBufferGetBytesPerRow(pb), space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return pb
+    }
+}

@@ -52,8 +52,9 @@ struct ClipRoll: View {
     @Environment(AppSettings.self) var settings
     @Binding var selection: Set<UUID>
     let play: (Clip) -> Void
-    let save: (Clip) -> Void
+    let save: (Clip, _ original: Bool) -> Void
     let delete: (Clip) -> Void
+    let changeLook: (Clip) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -124,6 +125,20 @@ struct ClipRoll: View {
                 .frame(width: 20, height: 20)
                 .padding(5)
             }
+            .overlay {
+                if let p = library.relooking[c.id] {
+                    // The new look being made: the bar fills as it goes.
+                    ZStack(alignment: .bottomLeading) {
+                        Color.black.opacity(0.45)
+                        ProgressView().tint(.white)
+                        GeometryReader { g in
+                            Rectangle().fill(Color.white)
+                                .frame(width: g.size.width * CGFloat(p.isFinite ? max(0, min(p, 1)) : 0), height: 3)
+                                .frame(maxHeight: .infinity, alignment: .bottom)
+                        }
+                    }
+                }
+            }
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Color.white : .clear, lineWidth: 2))
             .clipShape(RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
@@ -133,7 +148,13 @@ struct ClipRoll: View {
             }
             .contextMenu {
                 Button { play(c) } label: { Label("Play", systemImage: "play.fill") }
-                Button { save(c) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+                if c.original != nil {
+                    Button { changeLook(c) } label: { Label("Change Look", systemImage: "camera.filters") }
+                }
+                Button { save(c, false) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+                if c.original != nil {
+                    Button { save(c, true) } label: { Label("Save Original to Photos", systemImage: "photo.badge.arrow.down") }
+                }
                 Button(role: .destructive) { delete(c) } label: { Label("Delete", systemImage: "trash") }
             }
             .accessibilityElement()

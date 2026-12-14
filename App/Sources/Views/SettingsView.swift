@@ -11,6 +11,7 @@ struct SettingsView: View {
         NavigationStack {
             Form {
                 MachinePicker()
+                LiveLookSection()
                 Section("iPhone Duo") {
                     Picker("Layout", selection: $s.layoutMode) {
                         ForEach(LayoutMode.allCases) { Text($0.name).tag($0) }

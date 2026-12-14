@@ -176,7 +176,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
-    /// The 4:3 format closest to 1280x960 that runs at 30 fps, then locked to 30 fps.
+    /// The 4:3 format closest to 1920x1440 that runs at 30 fps, then locked to 30 fps.
     private static func choose43Format(_ device: AVCaptureDevice) {
         func dims(_ f: AVCaptureDevice.Format) -> CMVideoDimensions {
             CMVideoFormatDescriptionGetDimensions(f.formatDescription)
@@ -188,7 +188,9 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             return abs(ratio - 4.0 / 3.0) < 0.01 && d.width >= 960 && d.width <= 2016
                 && f.videoSupportedFrameRateRanges.contains { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }
         }.sorted { dims($0).width < dims($1).width }
-        let pick = candidates.first { dims($0).width >= 1280 } ?? candidates.last
+        // As big as the sensor gives at 4:3 and 30 fps (up to about 2K): the original is kept
+        // at full quality, and every look is made from it.
+        let pick = candidates.first { dims($0).width >= 1920 } ?? candidates.last
         guard (try? device.lockForConfiguration()) != nil else { return }
         if let pick { device.activeFormat = pick }
         if device.activeFormat.videoSupportedFrameRateRanges.contains(where: { $0.minFrameRate <= 30 && $0.maxFrameRate >= 30 }) {

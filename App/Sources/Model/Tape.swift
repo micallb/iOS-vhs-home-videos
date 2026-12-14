@@ -10,6 +10,16 @@ struct Clip: Codable, Identifiable, Hashable {
     /// The format it was shot in, and on which machine.
     var format: TapeFormat?
     var machine: String?
+    /// The camera's own picture and sound, full quality, in the Clips folder (takes from
+    /// before originals were kept have none).
+    var original: String?
+    /// The look `file` was made with. nil on older takes: the format's, as it was.
+    var look: ClipLook?
+
+    /// The look as it stands, whether stored or not.
+    var currentLook: ClipLook { look ?? ClipLook(format: format ?? .vhsc) }
+    /// Shown and played as the original: no look at all.
+    var showsOriginal: Bool { original != nil && look != nil && look?.format == nil }
 }
 
 /// A cassette made up from clips (for the pocket camera, a memory card).

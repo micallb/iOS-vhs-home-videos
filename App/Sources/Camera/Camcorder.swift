@@ -13,6 +13,7 @@ final class Camcorder {
         didSet {
             look.update { $0.format = format }
             UserDefaults.standard.set(format.rawValue, forKey: "format")
+            tweaks = Camcorder.savedTweaks(for: format)
             if machine.format != format { machine = Camcorder.lastMachine(for: format) }
             if format == .pocket { fader = .off }
         }
@@ -34,6 +35,23 @@ final class Camcorder {
     private static func lastMachine(for f: TapeFormat) -> Machine {
         UserDefaults.standard.string(forKey: "machine.\(f.rawValue)").flatMap(Machine.find)
             .flatMap { $0.format == f ? $0 : nil } ?? Machine.standard(for: f)
+    }
+
+    /// How strongly this format's look goes onto new takes (set in the menu).
+    var tweaks: LookTweaks {
+        didSet {
+            let t = tweaks.safe
+            look.update { $0.tweaks = t }
+            if let data = try? JSONEncoder().encode(t) {
+                UserDefaults.standard.set(data, forKey: "tweaks.\(format.rawValue)")
+            }
+        }
+    }
+
+    private static func savedTweaks(for f: TapeFormat) -> LookTweaks {
+        guard let data = UserDefaults.standard.data(forKey: "tweaks.\(f.rawValue)"),
+              let t = try? JSONDecoder().decode(LookTweaks.self, from: data) else { return LookTweaks() }
+        return t.safe
     }
 
     /// The zoom, 1 at full wide.
@@ -83,10 +101,13 @@ final class Camcorder {
     @ObservationIgnored private var wired = false
     @ObservationIgnored let library: TapeLibrary
     @ObservationIgnored let recorder = Recorder()
+    @ObservationIgnored let originals = OriginalRecorder()
+    @ObservationIgnored let takeLog = TakeLogger()
     @ObservationIgnored let audioFX = CamcorderAudio()
     @ObservationIgnored private let rateLock = NSLock()
     @ObservationIgnored private var micRate: Double = 0
-    @ObservationIgnored private var take: (file: String, format: TapeFormat, machine: String, started: Date)?
+    @ObservationIgnored private var take: (file: String, original: String, format: TapeFormat, machine: String,
+                                           look: ClipLook, started: Date)?
     @ObservationIgnored private var tick: Timer?
     @ObservationIgnored private var zoomTimer: Timer?
     @ObservationIgnored private var fadeTimer: Timer?
@@ -99,12 +120,14 @@ final class Camcorder {
         let m = (saved?.format == savedFormat ? saved : nil) ?? Camcorder.lastMachine(for: savedFormat)
         machine = m
         format = m.format
+        tweaks = Camcorder.savedTweaks(for: m.format)
         dateStamp = d.object(forKey: "dateStamp") == nil ? true : d.bool(forKey: "dateStamp")
-        let f = format, s = dateStamp, mono = m.screen == .evfMono
+        let f = format, s = dateStamp, mono = m.screen == .evfMono, tw = tweaks
         look.update {
             $0.format = f
             $0.stampOn = s
             $0.monoFinder = mono
+            $0.tweaks = tw
         }
         motionQueue.maxConcurrentOperationCount = 1
     }
@@ -174,13 +197,17 @@ final class Camcorder {
         guard !wired, let renderer else { return }
         wired = true
         let look = self.look, recorder = self.recorder, fx = self.audioFX
+        let originals = self.originals, takeLog = self.takeLog
         camera.onVideo = { sample in
             guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
+            let input = look.current
             if recorder.isActive {
-                renderer.render(pb, input: look.current) { out in recorder.appendVideo(out, at: time) }
+                originals.appendVideo(pb, at: time)
+                takeLog.note(time, input)
+                renderer.render(pb, input: input) { out in recorder.appendVideo(out, at: time) }
             } else {
-                renderer.render(pb, input: look.current)
+                renderer.render(pb, input: input)
             }
         }
         camera.onAudio = { [weak self] sample in
@@ -189,6 +216,7 @@ final class Camcorder {
                 self?.noteMicRate(a.pointee.mSampleRate)
             }
             guard recorder.isActive else { return }
+            originals.appendAudio(sample)
             recorder.appendAudio(fx.process(sample, format: look.current.format) ?? sample)
         }
     }
@@ -249,17 +277,23 @@ final class Camcorder {
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
             return
         }
-        let file = UUID().uuidString + ".mov"
+        let name = UUID().uuidString
+        let file = name + ".mov", original = name + "-original.mov"
         let url = TapeLibrary.clipFolder.appendingPathComponent(file)
         let fx = audioFX
         camera.audioQueue.async { fx.reset() }
+        let rate = micAccess == .granted ? currentMicRate : nil
         do {
-            try recorder.start(url: url, format: format, sampleRate: micAccess == .granted ? currentMicRate : nil)
+            try recorder.start(url: url, format: format, sampleRate: rate)
         } catch {
             flash("CAUTION")
             return
         }
-        take = (file, format, machine.id, Date())
+        originals.start(url: TapeLibrary.clipFolder.appendingPathComponent(original), sampleRate: rate)
+        takeLog.begin()
+        var t = tweaks.safe
+        t.stamp = dateStamp
+        take = (file, original, format, machine.id, ClipLook(format: format, tweaks: t), Date())
         elapsed = 0
         recording = true
         if fader == .armed {
@@ -284,14 +318,38 @@ final class Camcorder {
         finishing = true
         // Leaving the app mid-take still gets the file closed properly.
         let bg = UIApplication.shared.beginBackgroundTask(withName: "finish take", expirationHandler: nil)
-        recorder.stop { [weak self] url, seconds in
+        let log = takeLog.end()
+        let group = DispatchGroup()
+        let end = TakeEnd()
+        group.enter()
+        recorder.stop { url, seconds in
+            end.url = url
+            end.seconds = seconds
+            group.leave()
+        }
+        group.enter()
+        originals.stop { ok in
+            end.keptOriginal = ok
+            group.leave()
+        }
+        group.notify(queue: .main) { [weak self] in
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
-            guard let self else { return }
+            let originalURL = current.map { TapeLibrary.clipFolder.appendingPathComponent($0.original) }
+            let keptOriginal = end.keptOriginal
+            guard let self, let current, end.url != nil, end.seconds >= 0.3 else {
+                if let originalURL { try? FileManager.default.removeItem(at: originalURL) }
+                self?.finishing = false
+                self?.elapsed = 0
+                return
+            }
             self.finishing = false
             self.elapsed = 0
-            guard let current, url != nil, seconds >= 0.3 else { return }
-            self.library.add(Clip(file: current.file, duration: seconds, recordedAt: current.started,
-                                  format: current.format, machine: current.machine))
+            if keptOriginal, let originalURL, let data = try? JSONEncoder().encode(log) {
+                try? data.write(to: TakeLog.url(for: originalURL), options: .atomic)
+            }
+            self.library.add(Clip(file: current.file, duration: end.seconds, recordedAt: current.started,
+                                  format: current.format, machine: current.machine,
+                                  original: keptOriginal ? current.original : nil, look: current.look))
         }
     }
 
@@ -425,4 +483,11 @@ final class Camcorder {
             look.update { $0.skew = skew.isFinite ? skew : 0 }
         }
     }
+}
+
+/// How the two files of a take came out (both report on the main queue).
+private final class TakeEnd: @unchecked Sendable {
+    var url: URL?
+    var seconds = 0.0
+    var keptOriginal = false
 }

@@ -14,6 +14,8 @@ struct ShelfView: View {
     @State private var confirmDelete: Set<UUID>?
     @State private var saving = false
     @State private var problem: String?
+    @State private var editing: LookRequest?
+    @State private var askSave = false
 
     private var rows: [TapeFormat] {
         TapeFormat.allCases.filter { f in library.tapes.contains { $0.format == f } }
@@ -24,8 +26,9 @@ struct ShelfView: View {
             ShelfBack()
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
-                    ClipRoll(selection: $chosen, play: { c in play([c]) }, save: { c in save([c]) },
-                             delete: { c in confirmDelete = [c.id] })
+                    ClipRoll(selection: $chosen, play: { c in play([c]) }, save: { c, original in save([c], original: original) },
+                             delete: { c in confirmDelete = [c.id] },
+                             changeLook: { c in editing = LookRequest(clips: [c]) })
                         .padding(.bottom, 18)
                     if rows.isEmpty {
                         WoodPlank().frame(height: 16).padding(.top, 60)
@@ -81,6 +84,21 @@ struct ShelfView: View {
         .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
         }
+        .alert(library.lookProblem ?? "", isPresented: Binding(get: { library.lookProblem != nil },
+                                                               set: { if !$0 { library.lookProblem = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+        .sheet(item: $editing) { r in
+            LookEditor(clips: r.clips)
+        }
+        .confirmationDialog("Save to Photos", isPresented: $askSave, titleVisibility: .hidden) {
+            let picked = library.clips.filter { chosen.contains($0.id) }
+            Button("Save with the look") { save(picked, original: false) }
+            if picked.contains(where: { $0.original != nil }) {
+                Button("Save the originals") { save(picked.filter { $0.original != nil }, original: true) }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
     }
 
     private var deleteTitle: String {
@@ -103,9 +121,18 @@ struct ShelfView: View {
                 play(library.clips.filter { chosen.contains($0.id) })
             }
             .disabled(cam.recording || cam.finishing)
+            RubberButton(legend: "LOOK", lit: nil) {
+                click()
+                let picked = library.clips.filter { chosen.contains($0.id) && $0.original != nil }
+                if picked.isEmpty {
+                    problem = "These were shot before Homegrain kept originals, so their look can't be changed."
+                } else {
+                    editing = LookRequest(clips: picked)
+                }
+            }
             RubberButton(legend: "SAVE", lit: saving) {
                 click()
-                save(library.clips.filter { chosen.contains($0.id) })
+                askSave = true
             }
             .disabled(saving)
             RubberButton(legend: "DELETE", lit: nil) {
@@ -132,15 +159,15 @@ struct ShelfView: View {
         playing = PlayRequest(tape: Tape(format: f, minutes: minutes, clips: clips), clip: nil)
     }
 
-    /// Each clip into the photo library, one after another.
-    private func save(_ clips: [Clip]) {
+    /// Each clip into the photo library, one after another: as it looks, or the original.
+    private func save(_ clips: [Clip], original: Bool = false) {
         guard !saving, !clips.isEmpty else { return }
         saving = true
         let roll = Tape(format: cam.format, minutes: 60, clips: clips)
         Task {
             var outcome = PhotosExport.Outcome.saved
             for c in clips {
-                let o = await PhotosExport.save(tape: roll, clip: c.id, library: library)
+                let o = await PhotosExport.save(tape: roll, clip: c.id, library: library, original: original)
                 if o != .saved { outcome = o; break }
             }
             saving = false
@@ -165,6 +192,12 @@ struct ShelfView: View {
     private func click() {
         if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8) }
     }
+}
+
+/// Clips whose look is being chosen.
+struct LookRequest: Identifiable {
+    let id = UUID()
+    let clips: [Clip]
 }
 
 /// A tape to put on, optionally cued to one scene.
