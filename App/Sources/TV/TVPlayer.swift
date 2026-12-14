@@ -47,6 +47,13 @@ final class TVPlayer {
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ])
         item.add(out)
+        if let track = built.audio {
+            let spans = built.segments.map { seg in
+                LiveSound.Span(start: seg.start, end: seg.start + seg.duration,
+                               format: seg.clip.original != nil ? seg.clip.currentLook.format : nil)
+            }
+            item.audioMix = LiveSound.mix(for: track, spans: spans)
+        }
         var logs: [UUID: TakeLog] = [:]
         for seg in built.segments {
             if let o = library.originalURL(of: seg.clip), let log = TakeLog.load(for: o) { logs[seg.clip.id] = log }

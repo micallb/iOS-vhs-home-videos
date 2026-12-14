@@ -14,6 +14,8 @@ enum TapeComposer {
         let composition: AVMutableComposition
         let duration: Double
         let segments: [Segment]
+        /// The sound track, for the live mic.
+        let audio: AVMutableCompositionTrack?
     }
 
     static func build(_ tape: Tape, library: TapeLibrary, only clipID: UUID? = nil) async -> Built? {
@@ -44,7 +46,11 @@ enum TapeComposer {
         }
         let total = CMTimeGetSeconds(cursor)
         guard total.isFinite, total > 0 else { return nil }
-        if let audio, audio.segments.isEmpty { comp.removeTrack(audio) }
-        return Built(composition: comp, duration: total, segments: segments)
+        var kept = audio
+        if let audio, audio.segments.isEmpty {
+            comp.removeTrack(audio)
+            kept = nil
+        }
+        return Built(composition: comp, duration: total, segments: segments, audio: kept)
     }
 }
