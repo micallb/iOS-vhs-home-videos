@@ -16,7 +16,8 @@ screenshot.
    crops, resizes and lines everything up.
 
 You don't need all of them. Anything you skip keeps the drawn version.
-**Priority order:** `app_icon`, `body_vhsc`, `shell_vhsc_0`, `backdrop`, `tv_body`,
+**Priority order:** the camcorders (`face_<id>` + `keys_<id>`, see below; start with the
+machines you love), then `app_icon`, `body_vhsc`, `shell_vhsc_0`, `backdrop`, `tv_body`,
 `deck_face`, `shelf_plank`, `shelf_back`, then the rest.
 
 ---
@@ -40,6 +41,106 @@ image shares the same camera, light and level of realism:
 > perfectly uniform pure magenta **#FF00FF** with no gradient, noise or shadow. Avoid the
 > glossy, over-smooth "AI render" look. Aim for something you could mistake for a scan of
 > the real object.
+
+---
+
+## Camcorders: the real machines, photographed (replaces the drawn camcorder)
+
+Twelve machines, each modelled on a legendary real camcorder. In the camera bag (MENU) you
+pick one, and it then works the way the real one did: its own keys, its zoom rocker, its
+fader, night mode on the late-'90s Sonys, and a black-and-white tube viewfinder on the
+early machines. Every machine gets **two images**:
+
+* `face_<id>.png` shows the machine **as the operator sees it while shooting**, with the
+  **screen** and the **key panel** painted magenta. The app keys out the magenta, runs the
+  live picture behind the screen hole and puts working keys behind the panel hole, so the
+  real bezel overlaps both just as it does on the machine.
+* `keys_<id>.png` shows that machine's keys on their own, **laid out exactly as they sit
+  inside the magenta panel**. The app cuts each key out and makes it press.
+
+Until both exist, the app keeps its drawn camcorder in that machine's colours, with the same
+keys, so nothing is lost. A face on its own also works: drawn keys then sit in the panel.
+The face is used with the phone held upright; turned sideways, the drawn camcorder takes over.
+
+**Attach one or two real photos** of the machine to each request (an eBay or museum photo of
+the back or the LCD side). Without a reference, ChatGPT invents the controls.
+
+Brand names and logos are removed: Homegrain copies each machine's shape, materials, colours
+and layout but not its badges. Functional markings stay (START/STOP, W/T, FADER, DATE, ▲
+EJECT, ▶, battery and jack symbols).
+
+### Paste this first (once, in a fresh chat)
+
+> I'm making a camcorder app that shows real vintage camcorders, photographed. For each
+> machine I name, make two images, one per message, and wait for me to say "next" before
+> moving on.
+>
+> **Image 1, the face (`face_<id>.png`).** Portrait **1024×1536**. A museum-quality studio
+> product photograph of a mint original of the machine, as it was sold, seen **from the
+> operator's position while shooting**. Use my attached photo as the reference for shape,
+> proportions, colours, materials and every control, and match it 1:1 rather than
+> reinterpreting it.
+> * **The screen faces the lens squarely, with no tilt, and sits in the upper half of the
+>   frame, as large as the machine allows.**
+>   * If the machine has a **flip-out LCD**, show the panel swung open with its screen facing
+>     us, and the body beside and below it.
+>   * If it has a **built-in screen** (slab or pocket cameras), show it from straight behind.
+>   * If it has **only an eyepiece viewfinder**, show it from straight behind, close up, so
+>     the viewfinder's rubber eyecup is big in the upper half, with the back of the body
+>     (battery, thumb START/STOP button) below it.
+> * **Screen:** fill everything you'd see on the screen, or through the eyepiece glass, with
+>   flat #FF00FF, keeping the real bezel or eyecup rim around it. No reflections on it.
+> * **Key panel:** remove the machine's main buttons (I list them below) and replace the
+>   area where they sit with **one flat #FF00FF panel**, keeping the body around it. It must
+>   sit **below the screen** and be clearly separate from it. On camcorders make it a wide
+>   strip, about 4 to 5 times wider than tall, where the button row is. On pocket cameras
+>   make it the rounded area that holds the button cluster.
+> * The whole machine is in frame, filling about 90% of it. Real materials, not CGI:
+>   textured ABS plastic, rubber grip, satin paint, real screws, slightly raised printed
+>   legends, a speck of dust. Soft studio light from the upper left. No hands, no strap
+>   dangling into the frame, no props, no reflections of a room.
+> * **Background: flat, uniform pure magenta #FF00FF** right up to the outline, with no
+>   shadow, gradient or floor.
+> * **Remove every brand name, logo, model number and trademark** (e.g. Handycam, Palmcorder,
+>   NightShot, Flip, Kodak, Sony, JVC, Panasonic, Canon, Sharp). Show plain surface where they
+>   were and don't replace them with other text. Keep functional markings.
+> * Magenta appears nowhere else on the machine.
+>
+> **Image 2, the keys (`keys_<id>.png`).** The same machine's keys only, photographed straight
+> on, unpressed, in their real shape, colour, material and legend style, **arranged exactly as
+> they will sit inside the magenta panel of Image 1** (same proportions as that panel).
+> Exactly the keys I list, no more and no fewer:
+> * On camcorders, **one row, left to right, in my order**.
+> * On pocket cameras, **in the real cluster arrangement** (described in my list).
+> * If the real machine has a slider or rocker for one of them, show it as a key with that
+>   legend in the machine's own style. The zoom rocker becomes **two keys, W and T**.
+> * Each key stands alone with a clear **#FF00FF gap** around it. Background pure #FF00FF,
+>   no shadows, and the keys fill the frame.
+>
+> Say which machine you're on, and after each image tell me anything you weren't sure about.
+
+### Then, one machine at a time
+
+Send `<machine> — keys: <list> — attach photo — id <id>` and save the two results under the
+names shown. The key list must be exactly as written here: the app maps each key by its position.
+
+| id | Real machine | Keys, in order | Notes for ChatGPT |
+|---|---|---|---|
+| `shoulder84` | JVC GR-C1 (1984) | START/STOP, W, T, DATE, EJECT ▲, MENU | the silver-grey shoulder VHS-C with the side eyepiece viewfinder; eyepiece view from behind |
+| `palm91` | Panasonic Palmcorder, early '90s (e.g. PV-41) | START/STOP, W, T, FADER, DATE, EJECT ▲, MENU | black palm-size VHS-C, eyepiece viewfinder |
+| `compact93` | JVC GR-AX compact VHS-C (early '90s, e.g. GR-AX75) | START/STOP, W, T, FADER, EJECT ▲, MENU | dark grey palm VHS-C, eyepiece viewfinder |
+| `passport89` | Sony CCD-TR55 "Passport" 8 mm Handycam (1989) | START/STOP, W, T, DATE, EJECT ▲, MENU | the tiny black passport-size one, eyepiece viewfinder |
+| `bigview92` | Sharp ViewCam (1992–93, e.g. VL-HL100) | START/STOP, W, T, SELF, DATE, EJECT ▲, MENU | slab body with the big LCD on its back and the swivelling lens; show the back straight on |
+| `vision99` | Sony CCD-TRV Hi8 Handycam with NightShot (late '90s, e.g. CCD-TRV65) | START/STOP, W, T, NIGHT, FADER, DATE, EJECT ▲, MENU | silver-grey, flip-out LCD open; the NightShot switch is labelled just NIGHT |
+| `vx95` | Sony DCR-VX1000 (1995) | START/STOP, W, T, FADER, DATE, EJECT ▲, MENU | the black three-chip MiniDV; colour eyepiece viewfinder from behind |
+| `upright99` | Sony DCR-PC100 (1999) | START/STOP, W, T, NIGHT, DATE, EJECT ▲, MENU | silver upright MiniDV, flip-out LCD open |
+| `indie02` | Panasonic AG-DVX100 (2002) | START/STOP, W, T, FADER, DATE, EJECT ▲, MENU | black prosumer MiniDV, flip-out LCD open |
+| `ultra07` | Flip Video Ultra (2007) | **+** (top), then ▶, big red ● record, trash (middle row), then **−** (below), then a small round MENU key (lowest) | white body, screen on top, the button cross below |
+| `mino08` | Flip Mino (2008) | same as `ultra07` | glossy black slim body, touch-style buttons shown as keys |
+| `zi09` | Kodak Zi8 (2009) | same as `ultra07` | raspberry-red pocket camera |
+
+Optional: `body_<id>.png` (the bodies section below) replaces the drawn body's material for
+one machine only, and is used when its face is missing or the phone is sideways.
 
 ---
 

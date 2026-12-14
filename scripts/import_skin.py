@@ -30,7 +30,7 @@ OUT = os.path.join(ROOT, "App", "Resources", "Skin")
 # Cassette sizes keep each format's real proportions (see CassetteStyle.aspect).
 SPECS = {
     r"backdrop": ((1200, 1800), "opaque"),
-    r"body_(charcoal|vhsc|hi8|minidv|pocket)": ((1000, 1500), "opaque"),
+    r"body_(charcoal|vhsc|hi8|minidv|pocket|shoulder84|palm91|compact93|passport89|bigview92|vision99|vx95|upright99|indie02|ultra07|mino08|zi09)": ((1000, 1500), "opaque"),
     r"shell_vhsc_[0-3]": ((920, 590), "cutout"),
     r"shell_hi8_[0-3]": ((950, 625), "cutout"),
     r"shell_minidv_[0-3]": ((660, 480), "cutout"),

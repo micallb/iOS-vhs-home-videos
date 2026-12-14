@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What you look at while you shoot.
 enum ScreenKind {
