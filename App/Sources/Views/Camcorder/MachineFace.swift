@@ -121,8 +121,7 @@ struct MachinePhotos {
 }
 
 /// The photographed machine: the live picture behind its screen, its own keys working.
-/// Tap the screen (or eyecup) to bring it up close: it fills the view, with the
-/// START/STOP and zoom keys under your thumb.
+/// Tap the screen (or eyecup) to look through it: the picture fills the phone.
 struct MachineFace: View {
     @Environment(Camcorder.self) var cam
     @Environment(MotionLight.self) var light
@@ -132,8 +131,7 @@ struct MachineFace: View {
     let machine: Machine
     let showMenu: () -> Void
     let askDelete: () -> Void
-    /// The camcorder raised to your eye: the eyepiece fills the view.
-    @State private var eyeUp = false
+    let lookThrough: () -> Void
 
     private var hasEyepiece: Bool { machine.screen != .lcd }
 
@@ -142,13 +140,12 @@ struct MachineFace: View {
 
     var body: some View {
         GeometryReader { geo in
-            let rest = photos.box(in: geo.size)
-            let box = eyeUp ? raised(rest, in: geo.size) : rest
+            let box = photos.box(in: geo.size)
             ZStack(alignment: .topLeading) {
                 if let screen = CGRect(fractions: photos.layout.screen, in: box) {
                     screenView(screen)
                 }
-                if !eyeUp, let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                if let slot = CGRect(fractions: photos.layout.keys, in: box) {
                     // the recess the keys sit in, seen through the panel's opening
                     Rectangle()
                         .fill(photos.layout.panelColor)
@@ -173,9 +170,7 @@ struct MachineFace: View {
                     .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
                     .offset(x: box.minX, y: box.minY)
                     .allowsHitTesting(false)
-                if eyeUp {
-                    thumbKeys(in: geo.size)
-                } else if stripMatches, let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                if stripMatches, let slot = CGRect(fractions: photos.layout.keys, in: box) {
                     keys(in: slot)
                 }
                 if cam.cameraAccess != .denied,
@@ -185,67 +180,16 @@ struct MachineFace: View {
                         .contentShape(Rectangle())
                         .frame(width: screen.width, height: screen.height)
                         .offset(x: screen.minX, y: screen.minY)
-                        .onTapGesture { raise(!eyeUp) }
+                        .onTapGesture(perform: lookThrough)
                         .accessibilityElement()
                         .accessibilityLabel("Viewfinder")
-                        .accessibilityHint(hasEyepiece
-                            ? (eyeUp ? "Lowers the camcorder from your eye" : "Raises the camcorder to your eye")
-                            : (eyeUp ? "Moves the screen back" : "Brings the screen up close"))
+                        .accessibilityHint(hasEyepiece ? "Raises the camcorder to your eye" : "Brings the screen up close")
                         .accessibilityAddTraits(.isButton)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()
         }
-    }
-
-    private func raise(_ up: Bool) {
-        if UIAccessibility.isReduceMotionEnabled {
-            eyeUp = up
-        } else {
-            withAnimation(.spring(response: 0.45, dampingFraction: 0.86)) { eyeUp = up }
-        }
-    }
-
-    /// The face scaled up around its eyepiece, so the eyepiece nearly fills the view's width
-    /// and sits a little above the middle, clear of the thumb keys.
-    private func raised(_ box: CGRect, in size: CGSize) -> CGRect {
-        guard let r = CGRect(fractions: photos.layout.screen, in: box), r.width > 1, r.height > 1 else { return box }
-        let k = max(1, min(size.width * 0.94 / r.width, size.height * 0.62 / r.height))
-        guard k.isFinite else { return box }
-        let target = CGPoint(x: size.width / 2, y: size.height * 0.42)
-        return CGRect(x: target.x - (r.midX - box.minX) * k, y: target.y - (r.midY - box.minY) * k,
-                      width: box.width * k, height: box.height * k)
-    }
-
-    /// With the camcorder at your eye, your thumb is on its START/STOP and zoom keys.
-    @ViewBuilder private func thumbKeys(in size: CGSize) -> some View {
-        let controls = machine.controls
-        let wanted: [Control] = [.zoomOut, .zoomIn, .record]
-        let h: CGFloat = 46
-        HStack(spacing: 14) {
-            ForEach(wanted, id: \.self) { c in
-                if let i = controls.firstIndex(of: c) {
-                    ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
-                        if stripMatches, let img = photos.key(i), img.size.height > 0 {
-                            let w = h * img.size.width / img.size.height
-                            Image(uiImage: img)
-                                .resizable()
-                                .frame(width: c == .record ? w * 1.25 : w, height: c == .record ? h * 1.25 : h)
-                                .brightness(down ? -0.08 : 0)
-                                .offset(y: down ? 1.5 : 0)
-                                .shadow(color: .black.opacity(down ? 0.2 : 0.6), radius: down ? 1 : 4, y: down ? 0.5 : 3)
-                        } else {
-                            DrawnKey(control: c, down: down, light: machine.isLight)
-                                .frame(width: c == .record ? 92 : 54, height: c == .record ? 56 : h)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.bottom, 18)
-        .frame(width: size.width, height: size.height, alignment: .bottom)
-        .transition(.opacity)
     }
 
     /// The live picture fills the hole (4:3, cropped to it), with the camcorder's display over it.
@@ -415,7 +359,7 @@ struct ControlKey<Content: View>: View {
         case .record: cam.pressStartStop()
         case .date: cam.dateStamp.toggle()
         case .selfie: cam.flipCamera()
-        case .eject: withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { cam.ejectOrLoad() }
+        case .eject: cam.openShelf()
         case .play: cam.pressPlay()
         case .menu: showMenu()
         case .night: cam.toggleNight()

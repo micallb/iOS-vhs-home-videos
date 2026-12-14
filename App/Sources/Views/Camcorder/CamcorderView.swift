@@ -7,9 +7,9 @@ struct CamcorderView: View {
     @Environment(Camcorder.self) var cam
     @Environment(AppSettings.self) var settings
     let showMenu: () -> Void
+    /// Put your eye to it: the picture fills the phone.
+    let lookThrough: () -> Void
     @State private var confirmDelete = false
-    /// The drawn machine's screen brought up close.
-    @State private var finderUp = false
 
     var body: some View {
         GeometryReader { geo in
@@ -23,7 +23,8 @@ struct CamcorderView: View {
                         if size.height > size.width * 1.75 {
                             Nameplate(onBody: false).padding(.top, 4)
                         }
-                        MachineFace(photos: photos, machine: cam.machine, showMenu: showMenu, askDelete: { confirmDelete = true })
+                        MachineFace(photos: photos, machine: cam.machine, showMenu: showMenu, askDelete: { confirmDelete = true },
+                                    lookThrough: lookThrough)
                     }
                     .id(cam.machine.id)
                     .transition(.opacity)
@@ -32,7 +33,7 @@ struct CamcorderView: View {
                         if landscape {
                             let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
                             HStack(spacing: pad) {
-                                MachineScreen().frame(width: max(panelW, 1)).contentShape(Rectangle()).onTapGesture { setFinder(true) }
+                                MachineScreen().frame(width: max(panelW, 1)).contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 VStack(spacing: 8) {
                                     ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
                                     Nameplate()
@@ -40,7 +41,7 @@ struct CamcorderView: View {
                             }
                         } else {
                             VStack(spacing: pad) {
-                                MachineScreen().contentShape(Rectangle()).onTapGesture { setFinder(true) }
+                                MachineScreen().contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
                                 Nameplate()
                             }
@@ -48,37 +49,34 @@ struct CamcorderView: View {
                     }
                     .padding(pad)
                     .background(BodyShell())
-                    .overlay {
-                        if finderUp {
-                            FullFinder(close: { setFinder(false) }, showMenu: showMenu, askDelete: { confirmDelete = true })
-                                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
-                                .transition(.opacity.combined(with: .scale(scale: 0.92)))
-                        }
-                    }
                 }
             }
             .frame(width: size.width, height: size.height)
             .animation(.easeInOut(duration: 0.3), value: cam.machine.id)
         }
-        .onChange(of: cam.machine.id) { _, _ in finderUp = false }
-        .confirmationDialog("Delete this video?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete", role: .destructive) { cam.deleteLastScene() }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            if let c = cam.lastScene?.clip {
-                Text(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + " \u{00B7} " + c.duration.counterText)
-            }
-        }
+        .deleteSceneDialog(isPresented: $confirmDelete)
     }
 }
 
-extension CamcorderView {
-    func setFinder(_ up: Bool) {
-        guard !up || cam.cameraAccess != .denied else { return }
-        if UIAccessibility.isReduceMotionEnabled {
-            finderUp = up
-        } else {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { finderUp = up }
+extension View {
+    /// The trash key's question: the last scene this machine shot goes, once you say so.
+    func deleteSceneDialog(isPresented: Binding<Bool>) -> some View {
+        modifier(DeleteSceneDialog(isPresented: isPresented))
+    }
+}
+
+private struct DeleteSceneDialog: ViewModifier {
+    @Environment(Camcorder.self) var cam
+    @Binding var isPresented: Bool
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog("Delete this video?", isPresented: $isPresented, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { cam.deleteLastScene() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let c = cam.lastScene {
+                Text(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + " \u{00B7} " + c.duration.counterText)
+            }
         }
     }
 }
@@ -212,7 +210,7 @@ struct ControlPanel: View {
         let extra = cam.machine.controls.filter { !Self.onBody.contains($0) }
         let keys = ForEach(extra, id: \.self) { c in
             ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
-                RubberKey(legend: c.legend, lit: lit(c), down: down)
+                RubberKey(legend: c.legend, lit: cam.lit(c), down: down)
             }
         }
         if vertical {
@@ -243,15 +241,6 @@ struct ControlPanel: View {
         }
     }
 
-    private func lit(_ c: Control) -> Bool? {
-        switch c {
-        case .date: return cam.dateStamp
-        case .selfie: return cam.position == .front
-        case .night: return cam.night
-        case .fade: return cam.fader != .off
-        default: return nil
-        }
-    }
 }
 
 /// The W/T rocker: hold either end and the zoom motor runs.
@@ -332,17 +321,18 @@ struct StartStopButton: View {
     }
 }
 
-/// The cassette compartment: a little window shows the tape inside; EJECT opens it.
+/// The cassette compartment: a little window shows the tape inside; EJECT takes you to
+/// what's been shot, to make tapes of it.
 struct TapeDoor: View {
     @Environment(Camcorder.self) var cam
     @Environment(TapeLibrary.self) var library
     @Environment(AppSettings.self) var settings
 
     var body: some View {
-        let tape = library.loaded
+        let tape = Tape(format: cam.format, minutes: cam.format.tapeLengths.first ?? 60, shell: 0)
         Button {
             if settings.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { cam.ejectOrLoad() }
+            cam.openShelf()
         } label: {
             VStack(spacing: 6) {
                 Text("EJECT \u{25B2}")
@@ -367,15 +357,12 @@ struct TapeDoor: View {
                     RoundedRectangle(cornerRadius: 3)
                         .fill(Color.black.opacity(0.85))
                         .overlay {
-                            if let tape {
-                                ZStack {
-                                    CassetteStyle.shell(tape)
-                                    Rectangle()
-                                        .fill(CassetteStyle.labelPaper(tape.format))
-                                        .frame(height: 6)
-                                        .offset(y: -3)
-                                }
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                            ZStack {
+                                CassetteStyle.shell(tape)
+                                Rectangle()
+                                    .fill(CassetteStyle.labelPaper(tape.format))
+                                    .frame(height: 6)
+                                    .offset(y: -3)
                             }
                         }
                         .overlay(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .bottom))
@@ -390,7 +377,8 @@ struct TapeDoor: View {
         }
         .buttonStyle(KeyPress())
         .disabled(cam.recording || cam.finishing)
-        .accessibilityLabel(tape == nil ? "Tape compartment, empty. Load a tape" : "Eject tape")
+        .accessibilityLabel("Eject")
+        .accessibilityHint("Shows your videos and tapes")
     }
 }
 
@@ -568,5 +556,18 @@ struct TallyLamp: View {
             .shadow(color: on ? .red : .clear, radius: on ? 5 : 0)
             .animation(.easeOut(duration: 0.12), value: on)
             .accessibilityHidden(true)
+    }
+}
+
+extension Camcorder {
+    /// Whether a key's lamp is on (nil: the key has none).
+    func lit(_ c: Control) -> Bool? {
+        switch c {
+        case .date: return dateStamp
+        case .selfie: return position == .front
+        case .night: return night
+        case .fade: return fader != .off
+        default: return nil
+        }
     }
 }

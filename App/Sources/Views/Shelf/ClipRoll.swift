@@ -1,0 +1,147 @@
+import AVFoundation
+import SwiftUI
+import UIKit
+
+/// Still frames from clips, made once and kept while there's memory for them.
+enum Thumbnails {
+    private static let cache = NSCache<NSString, UIImage>()
+
+    static func cached(_ url: URL) -> UIImage? {
+        cache.object(forKey: url.lastPathComponent as NSString)
+    }
+
+    static func image(for url: URL) async -> UIImage? {
+        let key = url.lastPathComponent as NSString
+        if let img = cache.object(forKey: key) { return img }
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 320, height: 240)
+        gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
+        gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
+        guard let cg = try? await gen.image(at: CMTime(value: 1, timescale: 3)).image else { return nil }
+        let img = UIImage(cgImage: cg)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+}
+
+/// A clip's first moments as a still.
+struct ClipThumbnail: View {
+    let url: URL
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            Color(white: 0.1)
+            if let image {
+                Image(uiImage: image).resizable().scaledToFill()
+            }
+        }
+        .clipped()
+        .task(id: url) {
+            image = Thumbnails.cached(url)
+            if image == nil { image = await Thumbnails.image(for: url) }
+        }
+    }
+}
+
+/// Everything you've shot, newest first, one group per format. Tap clips to choose them.
+struct ClipRoll: View {
+    @Environment(TapeLibrary.self) var library
+    @Environment(AppSettings.self) var settings
+    @Binding var selection: Set<UUID>
+    let play: (Clip) -> Void
+    let save: (Clip) -> Void
+    let delete: (Clip) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(TapeFormat.allCases) { f in
+                let clips = library.roll(f)
+                if !clips.isEmpty {
+                    group(f, clips: Array(clips.reversed()))
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+    }
+
+    private func group(_ f: TapeFormat, clips: [Clip]) -> some View {
+        let ids = Set(clips.map(\.id))
+        let all = ids.isSubset(of: selection)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(f.legend)
+                    .font(.system(size: 13, weight: .heavy).width(.condensed))
+                    .foregroundStyle(.white.opacity(0.8))
+                Spacer()
+                Button {
+                    tick()
+                    if all { selection.subtract(ids) } else { selection.formUnion(ids) }
+                } label: {
+                    Text(all ? "NONE" : "ALL")
+                        .font(.system(size: 11, weight: .heavy).width(.condensed))
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                }
+                .accessibilityLabel(all ? "Choose none of the \(f.legend) videos" : "Choose all \(f.legend) videos")
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 100), spacing: 6)], spacing: 6) {
+                ForEach(clips) { c in
+                    cell(c)
+                }
+            }
+        }
+    }
+
+    private func cell(_ c: Clip) -> some View {
+        let on = selection.contains(c.id)
+        return ClipThumbnail(url: library.url(of: c))
+            .aspectRatio(4 / 3, contentMode: .fit)
+            .overlay(alignment: .bottomTrailing) {
+                Text(c.duration.counterText)
+                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .background(Color.black.opacity(0.55))
+                    .padding(4)
+            }
+            .overlay(alignment: .topTrailing) {
+                ZStack {
+                    Circle().fill(on ? Color(red: 0.86, green: 0.1, blue: 0.08) : Color.black.opacity(0.3))
+                    Circle().strokeBorder(.white, lineWidth: 1.5)
+                    if on {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                    }
+                }
+                .frame(width: 20, height: 20)
+                .padding(5)
+            }
+            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Color.white : .clear, lineWidth: 2))
+            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .contentShape(Rectangle())
+            .onTapGesture {
+                tick()
+                if on { selection.remove(c.id) } else { selection.insert(c.id) }
+            }
+            .contextMenu {
+                Button { play(c) } label: { Label("Play", systemImage: "play.fill") }
+                Button { save(c) } label: { Label("Save to Photos", systemImage: "square.and.arrow.down") }
+                Button(role: .destructive) { delete(c) } label: { Label("Delete", systemImage: "trash") }
+            }
+            .accessibilityElement()
+            .accessibilityLabel(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + ", " + c.duration.counterText)
+            .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func tick() {
+        if settings.haptics { UISelectionFeedbackGenerator().selectionChanged() }
+    }
+}

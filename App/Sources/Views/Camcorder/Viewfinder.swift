@@ -129,14 +129,10 @@ struct ViewfinderOSD: View {
                     HStack(alignment: .bottom) {
                         Spacer()
                         VStack(alignment: .trailing, spacing: dot * 3) {
-                            if let left = cam.remainingMinutes {
+                            if cam.format == .pocket, let left = cam.memoryMinutes {
                                 PixelText("\(left)MIN", dot: dot, alignRight: true)
                             }
-                            if library.loaded != nil {
-                                PixelText(cam.counter.counterText, dot: dot, alignRight: true)
-                            } else if cam.format != .pocket {
-                                PixelText("NO TAPE", dot: dot, color: blink ? .white : .white.opacity(0.4))
-                            }
+                            PixelText(cam.counter.counterText, dot: dot, alignRight: true)
                         }
                     }
                     // Keep clear of where the date sits on the tape.

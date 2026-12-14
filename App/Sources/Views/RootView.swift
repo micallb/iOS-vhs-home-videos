@@ -12,18 +12,24 @@ struct RootView: View {
     @State private var poweredOn = false
     @State private var inner = false
     @State private var playing: PlayRequest?
+    /// The camcorder at your eye, the picture filling the phone: where the app opens.
+    @State private var finderUp = UserDefaults.standard.object(forKey: "finderUp") as? Bool ?? true
 
     var body: some View {
         GeometryReader { geo in
             let isInner = settings.isInner(geo.size)
             ZStack {
                 Backdrop()
-                if isInner {
-                    InnerLayout(size: geo.size, showMenu: { showMenu = true })
+                if finderUp {
+                    FullFinder(close: { setFinder(false) }, showMenu: { showMenu = true })
+                        .background(Color.black.ignoresSafeArea())
+                        .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                } else if isInner {
+                    InnerLayout(size: geo.size, showMenu: { showMenu = true }, lookThrough: { setFinder(true) })
                         .transition(.opacity)
                 } else {
                     VStack(spacing: 0) {
-                        CamcorderView(showMenu: { showMenu = true })
+                        CamcorderView(showMenu: { showMenu = true }, lookThrough: { setFinder(true) })
                             .padding(.horizontal, 8)
                             .padding(.top, 8)
                         ShelfPeek { showShelf = true }
@@ -38,7 +44,7 @@ struct RootView: View {
             .onAppear { inner = isInner }
             .onChange(of: isInner) { _, v in
                 inner = v
-                if v { showShelf = false }
+                if v, !finderUp { showShelf = false }
             }
         }
         .statusBarHidden()
@@ -46,7 +52,7 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showMenu) { SettingsView() }
         .sheet(isPresented: $showShelf) {
-            ShelfView(onInserted: { showShelf = false })
+            ShelfView()
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.black)
@@ -58,13 +64,13 @@ struct RootView: View {
             guard let tape = want else { return }
             cam.wantsPlay = nil
             showShelf = false
-            // The pocket camera plays back its newest video; a tape plays from the top.
-            playing = PlayRequest(tape: tape, clip: tape.format == .pocket ? tape.clips.last?.id : nil)
+            // PLAY on the camcorder: its newest video first.
+            playing = PlayRequest(tape: tape, clip: tape.clips.last?.id)
         }
         .onChange(of: cam.wantsShelf) { _, want in
             guard want else { return }
             cam.wantsShelf = false
-            if !inner { showShelf = true }
+            if !inner || finderUp { showShelf = true }
         }
         .task {
             guard !poweredOn else { return }
@@ -89,6 +95,15 @@ struct RootView: View {
         }
     }
 
+    private func setFinder(_ up: Bool) {
+        UserDefaults.standard.set(up, forKey: "finderUp")
+        if UIAccessibility.isReduceMotionEnabled {
+            finderUp = up
+        } else {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.9)) { finderUp = up }
+        }
+    }
+
     private func updateOrientation() {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
         if let o = scene?.effectiveGeometry.interfaceOrientation { cam.setInterfaceOrientation(o) }
@@ -99,6 +114,7 @@ struct RootView: View {
 private struct InnerLayout: View {
     let size: CGSize
     let showMenu: () -> Void
+    let lookThrough: () -> Void
 
     var body: some View {
         let wide = size.width >= size.height * 0.95
@@ -108,7 +124,7 @@ private struct InnerLayout: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(14)
                     .frame(width: size.width * 0.44)
-                CamcorderView(showMenu: showMenu)
+                CamcorderView(showMenu: showMenu, lookThrough: lookThrough)
                     .padding(14)
             }
         } else {
@@ -117,7 +133,7 @@ private struct InnerLayout: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(14)
                     .frame(height: size.height * 0.4)
-                CamcorderView(showMenu: showMenu)
+                CamcorderView(showMenu: showMenu, lookThrough: lookThrough)
                     .padding(14)
             }
         }
@@ -136,7 +152,6 @@ private struct ShelfPeek: View {
                 HStack(alignment: .bottom, spacing: 3) {
                     ForEach(library.tapes.filter { $0.format != .pocket }.prefix(14)) { t in
                         CassetteSpine(tape: t)
-                            .opacity(library.loadedID == t.id ? 0.25 : 1)
                     }
                     Spacer(minLength: 0)
                 }

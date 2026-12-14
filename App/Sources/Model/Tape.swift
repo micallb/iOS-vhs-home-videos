@@ -1,27 +1,28 @@
 import Foundation
 
-/// One REC-to-STBY stretch on a tape: a movie file in the tape's folder.
+/// One REC-to-STBY stretch: a movie file in the Clips folder.
 struct Clip: Codable, Identifiable, Hashable {
     var id = UUID()
-    /// File name inside the tape's folder.
+    /// File name inside the Clips folder.
     var file: String
     var duration: Double
     var recordedAt: Date
+    /// The format it was shot in, and on which machine.
+    var format: TapeFormat?
+    var machine: String?
 }
 
-/// A cassette (or, for the pocket camera, its built-in memory).
+/// A cassette made up from clips (for the pocket camera, a memory card).
 struct Tape: Codable, Identifiable, Hashable {
     var id = UUID()
     var format: TapeFormat
-    /// 30, 60 or 90 minutes.
+    /// The length printed on it: one of its format's usual lengths.
     var minutes: Int
     var label: String = ""
     var clips: [Clip] = []
     var created = Date()
     /// Which shell colour this cassette came in.
     var shell: Int = 0
-
-    static let lengths = [30, 60, 90]
 
     var capacity: Double { Double(max(minutes, 1)) * 60 }
     var used: Double {

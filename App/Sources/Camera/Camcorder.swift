@@ -13,8 +13,6 @@ final class Camcorder {
         didSet {
             look.update { $0.format = format }
             UserDefaults.standard.set(format.rawValue, forKey: "format")
-            // A different machine: the tape that was in the old one comes out.
-            if let t = library.loaded, t.format != format { library.loadedID = nil }
             if machine.format != format { machine = Camcorder.lastMachine(for: format) }
             if format == .pocket { fader = .off }
         }
@@ -88,7 +86,7 @@ final class Camcorder {
     @ObservationIgnored let audioFX = CamcorderAudio()
     @ObservationIgnored private let rateLock = NSLock()
     @ObservationIgnored private var micRate: Double = 0
-    @ObservationIgnored private var take: (tape: UUID, file: String, started: Date)?
+    @ObservationIgnored private var take: (file: String, format: TapeFormat, machine: String, started: Date)?
     @ObservationIgnored private var tick: Timer?
     @ObservationIgnored private var zoomTimer: Timer?
     @ObservationIgnored private var fadeTimer: Timer?
@@ -201,47 +199,33 @@ final class Camcorder {
         return micRate >= 8000 ? micRate : nil
     }
 
-    // MARK: Tape and recording
+    // MARK: Recording
 
-    /// The tape counter: where the tape is now.
+    /// The tape counter: everything this format has shot, and the take running now.
     var counter: Double {
-        (library.loaded?.used ?? 0) + (recording ? elapsed : 0)
+        library.roll(format).reduce(0.0) { $0 + ($1.duration.isFinite ? max($1.duration, 0) : 0) }
+            + (recording ? elapsed : 0)
     }
 
-    /// Minutes of tape left, as the camcorder shows it.
-    var remainingMinutes: Int? {
-        guard let t = library.loaded else { return nil }
-        let left = t.remaining - (recording ? elapsed : 0)
-        return max(Int((left / 60).rounded(.down)), 0)
+    /// The pocket camera's memory: minutes of video the phone has room for.
+    var memoryMinutes: Int? {
+        guard let free = TapeLibrary.freeSpace else { return nil }
+        let bytesPerMinute = 1_600_000.0 / 8 * 60
+        let m = Double(max(free - Self.reserve, 0)) / bytesPerMinute
+        guard m.isFinite else { return nil }
+        return min(Int(m), 999)
     }
 
-    /// Set when the empty tape door is opened: time to fetch a tape from the shelf.
+    /// Set by the cassette door: time to look at what's been shot, and make tapes of it.
     var wantsShelf = false
 
-    /// The tape door: takes the cassette out, or (empty) asks for one from the shelf.
-    func ejectOrLoad() {
+    func openShelf() {
         guard !recording, !finishing else { return }
-        if library.loadedID != nil {
-            library.loadedID = nil
-        } else {
-            wantsShelf = true
-        }
+        wantsShelf = true
     }
 
-    /// Puts a tape from the shelf in, switching to the machine that takes it.
-    func insert(_ tape: Tape) {
-        guard !recording, !finishing else { return }
-        if format != tape.format { format = tape.format }
-        library.loadedID = tape.id
-    }
-
-    /// The pocket camera records into its own memory, which is always there.
-    private func pocketMemory() -> Tape {
-        if let t = library.loaded, t.format == .pocket { return t }
-        let t = library.tapes.first { $0.format == .pocket && !$0.isFull } ?? library.newTape(format: .pocket)
-        library.loadedID = t.id
-        return t
-    }
+    /// Below this much room on the phone, the camcorder won't start a take.
+    private static let reserve: Int64 = 300_000_000
 
     func pressStartStop() {
         if recording {
@@ -258,22 +242,12 @@ final class Camcorder {
         }
         guard fader != .running else { return }
         guard live, !finishing else { return }
-        let tape: Tape
-        if format == .pocket {
-            tape = pocketMemory()
-        } else {
-            guard let t = library.loaded, t.format == format else {
-                flash("NO TAPE")
-                return
-            }
-            tape = t
-        }
-        guard !tape.isFull else {
+        if let free = TapeLibrary.freeSpace, free < Self.reserve {
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
             return
         }
         let file = UUID().uuidString + ".mov"
-        let url = library.folder(for: tape.id).appendingPathComponent(file)
+        let url = TapeLibrary.clipFolder.appendingPathComponent(file)
         let fx = audioFX
         camera.audioQueue.async { fx.reset() }
         do {
@@ -282,7 +256,7 @@ final class Camcorder {
             flash("CAUTION")
             return
         }
-        take = (tape.id, file, Date())
+        take = (file, format, machine.id, Date())
         elapsed = 0
         recording = true
         if fader == .armed {
@@ -313,7 +287,8 @@ final class Camcorder {
             self.finishing = false
             self.elapsed = 0
             guard let current, url != nil, seconds >= 0.3 else { return }
-            self.library.append(Clip(file: current.file, duration: seconds, recordedAt: current.started), to: current.tape)
+            self.library.add(Clip(file: current.file, duration: seconds, recordedAt: current.started,
+                                  format: current.format, machine: current.machine))
         }
     }
 
@@ -321,7 +296,8 @@ final class Camcorder {
         guard recording, let current = take else { return }
         let e = Date().timeIntervalSince(current.started)
         elapsed = e.isFinite ? max(e, 0) : 0
-        if let t = library.tape(current.tape), elapsed >= t.remaining {
+        // The phone filling up ends the take, the way the end of the tape would.
+        if Int(elapsed) % 10 == 0, let free = TapeLibrary.freeSpace, free < Self.reserve / 3 {
             stopRecording()
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
         }
@@ -393,36 +369,30 @@ final class Camcorder {
         }
     }
 
-    // MARK: Pocket camera
+    // MARK: Playback
 
-    /// Set by PLAY: the camcorder wants its tape shown on the TV.
+    /// Set by PLAY: what this machine has shot, wanted on the TV.
     var wantsPlay: Tape?
 
     func pressPlay() {
         guard !recording, !finishing else { return }
-        let tape = format == .pocket ? (library.loaded ?? library.tapes.first { $0.format == .pocket && !$0.clips.isEmpty })
-                                     : library.loaded
-        guard let tape, !tape.clips.isEmpty else {
-            flash(format == .pocket ? "NO VIDEOS" : "NO TAPE")
+        let tape = library.rollTape(format)
+        guard !tape.clips.isEmpty else {
+            flash("NO VIDEOS")
             return
         }
         wantsPlay = tape
     }
 
-    /// The last scene on the pocket camera's memory, if there is one to delete.
-    var lastScene: (tape: Tape, clip: Clip)? {
-        guard format == .pocket, let t = library.loaded, t.format == .pocket, let c = t.clips.last else { return nil }
-        return (t, c)
+    /// The last scene this format shot, if there is one to delete.
+    var lastScene: Clip? {
+        library.roll(format).last
     }
 
     /// The trash key, once confirmed: the last scene goes.
     func deleteLastScene() {
-        guard !recording, !finishing, let scene = lastScene else { return }
-        let c = scene.clip
-        var tape = scene.tape
-        tape.clips.removeAll { $0.id == c.id }
-        try? FileManager.default.removeItem(at: library.url(of: c, on: scene.tape))
-        library.update(tape)
+        guard !recording, !finishing, let c = lastScene else { return }
+        library.deleteClips([c.id])
         flash("DELETED")
     }
 

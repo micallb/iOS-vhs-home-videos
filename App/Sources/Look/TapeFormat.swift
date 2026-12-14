@@ -16,6 +16,17 @@ enum TapeFormat: String, CaseIterable, Identifiable, Codable {
         }
     }
 
+    /// The lengths its cassettes were sold in, in minutes, shortest first
+    /// (the pocket camera's are memory cards, by how much video they held).
+    var tapeLengths: [Int] {
+        switch self {
+        case .vhsc: [20, 30, 40]
+        case .hi8: [60, 90, 120]
+        case .minidv: [60, 80]
+        case .pocket: [60, 120]
+        }
+    }
+
     /// Frame size written to the recording (always 4:3, always even).
     var outputSize: (width: Int, height: Int) {
         switch self {
