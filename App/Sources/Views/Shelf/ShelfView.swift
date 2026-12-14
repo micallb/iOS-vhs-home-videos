@@ -197,7 +197,7 @@ struct TapeDetail: View {
             IndexCard(tape: tape) { clip in scene = clip }
                 .frame(maxWidth: 380, maxHeight: 200)
             HStack(spacing: 14) {
-                RubberKey(legend: inCamcorder ? "EJECT" : "INSERT", lit: inCamcorder) {
+                RubberButton(legend: inCamcorder ? "EJECT" : "INSERT", lit: inCamcorder) {
                     click()
                     if inCamcorder {
                         cam.ejectOrLoad()
@@ -208,19 +208,19 @@ struct TapeDetail: View {
                 }
                 .disabled(cam.recording || cam.finishing)
                 if !tape.clips.isEmpty, canPlay {
-                    RubberKey(legend: "PLAY", lit: nil) {
+                    RubberButton(legend: "PLAY", lit: nil) {
                         click()
                         play(nil)
                     }
                 }
                 if !tape.clips.isEmpty {
-                    RubberKey(legend: "SAVE", lit: saving || saved) {
+                    RubberButton(legend: "SAVE", lit: saving || saved) {
                         click()
                         save(nil)
                     }
                     .disabled(saving)
                 }
-                RubberKey(legend: "ERASE", lit: nil) {
+                RubberButton(legend: "ERASE", lit: nil) {
                     click()
                     confirmErase = true
                 }

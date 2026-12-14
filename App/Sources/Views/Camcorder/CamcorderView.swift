@@ -7,6 +7,7 @@ struct CamcorderView: View {
     @Environment(Camcorder.self) var cam
     @Environment(AppSettings.self) var settings
     let showMenu: () -> Void
+    @State private var confirmDelete = false
 
     var body: some View {
         GeometryReader { geo in
@@ -14,22 +15,39 @@ struct CamcorderView: View {
             let landscape = size.width > size.height * 1.15
             let pad: CGFloat = 14
             Group {
-                if landscape {
-                    let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
-                    HStack(spacing: pad) {
-                        LCDPanel().frame(width: max(panelW, 1))
-                        ControlPanel(vertical: true, showMenu: showMenu)
-                    }
+                if !landscape, let photos = MachinePhotos.load(cam.machine) {
+                    MachineFace(photos: photos, showMenu: showMenu, askDelete: { confirmDelete = true })
+                        .id(cam.machine.id)
+                        .transition(.opacity)
                 } else {
-                    VStack(spacing: pad) {
-                        LCDPanel()
-                        ControlPanel(vertical: false, showMenu: showMenu)
+                    Group {
+                        if landscape {
+                            let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
+                            HStack(spacing: pad) {
+                                LCDPanel().frame(width: max(panelW, 1))
+                                ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
+                            }
+                        } else {
+                            VStack(spacing: pad) {
+                                LCDPanel()
+                                ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
+                            }
+                        }
                     }
+                    .padding(pad)
+                    .background(BodyShell())
                 }
             }
-            .padding(pad)
-            .background(BodyShell())
             .frame(width: size.width, height: size.height)
+            .animation(.easeInOut(duration: 0.3), value: cam.machine.id)
+        }
+        .confirmationDialog("Delete this video?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { cam.deleteLastScene() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            if let c = cam.lastScene?.clip {
+                Text(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + " \u{00B7} " + c.duration.counterText)
+            }
         }
     }
 }
@@ -40,12 +58,16 @@ struct BodyShell: View {
     @Environment(Camcorder.self) var cam
 
     private var tones: (top: Color, mid: Color, bottom: Color, gloss: Double) {
-        switch cam.format {
-        case .vhsc: return (Color(white: 0.22), Color(white: 0.13), Color(white: 0.09), 0.10)
-        case .hi8: return (Color(red: 0.17, green: 0.16, blue: 0.15), Color(red: 0.10, green: 0.095, blue: 0.09), Color(white: 0.06), 0.09)
-        case .minidv: return (Color(red: 0.46, green: 0.47, blue: 0.49), Color(red: 0.33, green: 0.34, blue: 0.36), Color(red: 0.22, green: 0.23, blue: 0.25), 0.16)
-        case .pocket: return (Color(white: 0.16), Color(white: 0.07), Color(white: 0.03), 0.22)
-        }
+        let m = cam.machine
+        return (m.bodyTop, Self.mix(m.bodyTop, m.bodyBottom), m.bodyBottom, m.gloss)
+    }
+
+    private static func mix(_ a: Color, _ b: Color) -> Color {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        UIColor(a).getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        UIColor(b).getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return Color(red: (r1 + r2) / 2, green: (g1 + g2) / 2, blue: (b1 + b2) / 2)
     }
 
     var body: some View {
@@ -54,7 +76,7 @@ struct BodyShell: View {
         shape
             .fill(LinearGradient(colors: [t.top, t.mid, t.bottom], startPoint: .top, endPoint: .bottom))
             .overlay {
-                if let skin = Skin.image("body_\(cam.format.rawValue)") ?? Skin.image("body_charcoal") {
+                if let skin = Skin.image("body_\(cam.machine.id)") ?? Skin.image("body_\(cam.format.rawValue)") ?? Skin.image("body_charcoal") {
                     Image(uiImage: skin).resizable().scaledToFill().clipShape(shape)
                 }
             }
@@ -68,7 +90,7 @@ struct BodyShell: View {
                                                        startPoint: .top, endPoint: .bottom), lineWidth: 1.5))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.65), radius: 20, y: 12)
-            .animation(.easeInOut(duration: 0.3), value: cam.format)
+            .animation(.easeInOut(duration: 0.3), value: cam.machine.id)
     }
 }
 
@@ -107,54 +129,103 @@ struct LCDPanel: View {
     }
 }
 
-/// The side of the camcorder: start/stop, the format selector, tape door and keys.
+/// The side of the camcorder: start/stop, the zoom rocker, the format selector, tape door
+/// and whatever keys this particular machine had.
 struct ControlPanel: View {
     @Environment(Camcorder.self) var cam
     @Environment(AppSettings.self) var settings
     let vertical: Bool
     let showMenu: () -> Void
+    let askDelete: () -> Void
+
+    private static let onBody: Set<Control> = [.record, .zoomIn, .zoomOut, .eject]
 
     var body: some View {
-        let keys = Group {
-            RubberKey(legend: "DATE", lit: cam.dateStamp) {
-                click()
-                cam.dateStamp.toggle()
-            }
-            RubberKey(legend: "SELF", lit: cam.position == .front) {
-                click()
-                cam.flipCamera()
-            }
-            RubberKey(legend: "MENU", lit: nil) {
-                click()
-                showMenu()
+        let extra = cam.machine.controls.filter { !Self.onBody.contains($0) }
+        let keys = ForEach(extra, id: \.self) { c in
+            ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
+                RubberKey(legend: c.legend, lit: lit(c), down: down)
             }
         }
         if vertical {
-            VStack(spacing: 16) {
-                StartStopButton()
+            VStack(spacing: 14) {
+                HStack(spacing: 14) {
+                    StartStopButton()
+                    ZoomRocker(vertical: true, showMenu: showMenu, askDelete: askDelete)
+                }
                 FormatSelector(vertical: false)
                 if cam.format != .pocket { TapeDoor() }
                 Spacer(minLength: 0)
-                HStack(spacing: 8) { keys }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
             }
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
         } else {
-            VStack(spacing: 16) {
+            VStack(spacing: 14) {
                 FormatSelector(vertical: false)
-                HStack(spacing: 18) {
-                    if cam.format != .pocket { TapeDoor() } else { Spacer(minLength: 0) }
+                HStack(spacing: 16) {
+                    if cam.format != .pocket { TapeDoor() }
+                    ZoomRocker(vertical: false, showMenu: showMenu, askDelete: askDelete)
                     StartStopButton()
                 }
-                HStack(spacing: 14) { keys }
+                HStack(spacing: 10) { keys }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 6)
         }
     }
 
-    private func click() {
-        if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.8) }
+    private func lit(_ c: Control) -> Bool? {
+        switch c {
+        case .date: return cam.dateStamp
+        case .selfie: return cam.position == .front
+        case .night: return cam.night
+        case .fade: return cam.fader != .off
+        default: return nil
+        }
+    }
+}
+
+/// The W/T rocker: hold either end and the zoom motor runs.
+struct ZoomRocker: View {
+    @Environment(Camcorder.self) var cam
+    let vertical: Bool
+    let showMenu: () -> Void
+    let askDelete: () -> Void
+
+    var body: some View {
+        let tilt = Double(cam.zooming) * 7
+        VStack(spacing: 6) {
+            Text("W  ZOOM  T")
+                .font(.system(size: 8, weight: .heavy).width(.condensed))
+                .foregroundStyle(.white.opacity(0.65))
+                .fixedSize()
+            HStack(spacing: 0) {
+                ControlKey(control: .zoomOut, showMenu: showMenu, askDelete: askDelete) { _ in
+                    Color.clear
+                }
+                ControlKey(control: .zoomIn, showMenu: showMenu, askDelete: askDelete) { _ in
+                    Color.clear
+                }
+            }
+            .frame(width: 70, height: 26)
+            .background(
+                Capsule()
+                    .fill(LinearGradient(colors: [Color(white: 0.55), Color(white: 0.24)], startPoint: .top, endPoint: .bottom))
+                    .overlay(
+                        HStack(spacing: 3) {
+                            ForEach(0..<7, id: \.self) { _ in
+                                Rectangle().fill(Color.black.opacity(0.3)).frame(width: 1.2)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    )
+                    .overlay(Capsule().strokeBorder(.white.opacity(0.3), lineWidth: 0.8))
+                    .rotation3DEffect(.degrees(tilt), axis: (x: 0, y: 1, z: 0), perspective: 0.6)
+                    .shadow(color: .black.opacity(0.6), radius: 2.5, y: 2)
+                    .animation(.easeOut(duration: 0.1), value: cam.zooming)
+            )
+        }
     }
 }
 
@@ -354,24 +425,38 @@ private struct Knob: View {
 struct RubberKey: View {
     let legend: String
     let lit: Bool?
+    var down = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 5) {
+                if let lit {
+                    Circle()
+                        .fill(lit ? Color(red: 0.4, green: 1, blue: 0.45) : Color(white: 0.18))
+                        .frame(width: 5, height: 5)
+                        .shadow(color: lit ? .green.opacity(0.9) : .clear, radius: 3)
+                }
+                Text(legend)
+                    .font(.system(size: 10, weight: .bold).width(.condensed))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .fixedSize()
+            }
+            KeyCap()
+                .brightness(down ? -0.06 : 0)
+                .offset(y: down ? 1.5 : 0)
+        }
+    }
+}
+
+/// A rubber key on its own, as a plain button.
+struct RubberButton: View {
+    let legend: String
+    let lit: Bool?
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                HStack(spacing: 5) {
-                    if let lit {
-                        Circle()
-                            .fill(lit ? Color(red: 0.4, green: 1, blue: 0.45) : Color(white: 0.18))
-                            .frame(width: 5, height: 5)
-                            .shadow(color: lit ? .green.opacity(0.9) : .clear, radius: 3)
-                    }
-                    Text(legend)
-                        .font(.system(size: 10, weight: .bold).width(.condensed))
-                        .foregroundStyle(.white.opacity(0.7))
-                }
-                KeyCap()
-            }
+            RubberKey(legend: legend, lit: lit)
         }
         .buttonStyle(KeyPress())
         .accessibilityLabel(legend.capitalized)

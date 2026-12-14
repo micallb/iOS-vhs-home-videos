@@ -7,9 +7,14 @@
 * Pure magenta (#FF00FF) backgrounds are keyed out to transparency with soft,
   de-spilled edges, then the object is cropped and resized to the exact proportions
   the app draws it at, so imperfect AI framing still lines up.
-* Output goes to App/Resources/Skin/ (JPG for opaque surfaces, PNG with alpha otherwise).
+* face_<machine>.png / keys_<machine>.png (see ASSETS.md, "Camcorders"): the machine's
+  screen and key slot are painted magenta too; those holes are measured and written to
+  face_<machine>.json, and each key in the strip to keys_<machine>.json, so the app can put
+  the live picture and working keys exactly behind them.
+* Output goes to App/Resources/Skin/ (JPG for opaque surfaces, PNG/WebP with alpha otherwise).
 """
 import io
+import json
 import os
 import re
 import sys
@@ -33,6 +38,14 @@ SPECS = {
     r"shelf_plank": ((1600, 120), "opaque"),
     r"tv_body": ((1200, 1000), "opaque"),
     r"deck_face": ((1600, 500), "opaque"),
+}
+
+# How many keys each machine's strip has, left to right (Machine.controls in the app).
+MACHINE_KEYS = {
+    "shoulder84": 6, "palm91": 7, "compact93": 6,
+    "passport89": 6, "bigview92": 7, "vision99": 8,
+    "vx95": 7, "upright99": 7, "indie02": 7,
+    "ultra07": 6, "mino08": 6, "zi09": 6,
 }
 
 ICON_SETS = os.path.join(ROOT, "App", "Resources", "Assets.xcassets")
@@ -63,6 +76,103 @@ def cover(img, size):
     img = img.resize((max(1, round(sw * k)), max(1, round(sh * k))), Image.LANCZOS)
     x, y = (img.width - size[0]) // 2, (img.height - size[1]) // 2
     return img.crop((x, y, x + size[0], y + size[1]))
+
+
+def _components(mask):
+    from scipy import ndimage
+    lab, _ = ndimage.label(mask)
+    out = []
+    for i, sl in enumerate(ndimage.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        ys, xs = sl
+        out.append({"id": i, "x": xs.start, "y": ys.start, "w": xs.stop - xs.start, "h": ys.stop - ys.start,
+                    "area": int((lab[sl] == i).sum()),
+                    "touches": xs.start == 0 or ys.start == 0 or xs.stop == mask.shape[1] or ys.stop == mask.shape[0]})
+    return out, lab
+
+
+def _fit_long(rgba, longest):
+    k = longest / max(rgba.size)
+    if k < 1:
+        rgba = rgba.resize((round(rgba.width * k), round(rgba.height * k)), Image.LANCZOS)
+    return rgba
+
+
+def process_face(img, longest=1800):
+    """A camcorder seen from the operator's side, on magenta, with its screen (LCD or the
+    eyepiece glass) and its key slot also painted magenta. Returns (rgba, layout)."""
+    from scipy import ndimage
+    rgba = _fit_long(crop_to_content(key_magenta(img)), longest)
+    a = np.asarray(rgba.getchannel("A"))
+    W, H = rgba.size
+    comps, lab = _components(a < 128)
+    holes = [c for c in comps if not c["touches"] and c["area"] > W * H * 0.003]
+    for c in holes:
+        c["aspect"] = c["w"] / max(c["h"], 1)
+    slots = [c for c in holes if c["aspect"] > 2.2]
+    keys = max(slots, key=lambda c: c["area"]) if slots else None
+    screens = [c for c in holes if c is not keys and 0.45 < c["aspect"] < 2.4]
+    if not screens:
+        raise ValueError("no screen found: paint the LCD or eyepiece glass magenta (#FF00FF)")
+    screen = max(screens, key=lambda c: c["area"])
+
+    # Anything else that came out see-through (specks, a strap loop) is filled dark.
+    px = np.asarray(rgba).copy()
+    for c in comps:
+        if c is screen or c is keys or c["touches"]:
+            continue
+        m = ndimage.binary_dilation(lab == c["id"], iterations=2) & (px[..., 3] < 250)
+        px[m, 0] = px[m, 1] = px[m, 2] = 16
+        px[m, 3] = 255
+    rgba = Image.fromarray(px, "RGBA")
+
+    def norm(c):
+        return [round(c["x"] / W, 5), round(c["y"] / H, 5), round(c["w"] / W, 5), round(c["h"] / H, 5)]
+
+    layout = {"size": [W, H], "screen": norm(screen)}
+    if keys is not None:
+        layout["keys"] = norm(keys)
+    return rgba, layout
+
+
+def process_keys(img, count, longest=1600):
+    """The machine's keys side by side on magenta, with magenta gaps between them.
+    Returns the strip and each key's rectangle, left to right."""
+    from scipy import ndimage
+    rgba = _fit_long(crop_to_content(key_magenta(img)), longest)
+    a = np.asarray(rgba.getchannel("A"))
+    solid = ndimage.binary_closing(a > 128, iterations=2)
+    comps, _ = _components(solid)
+    comps = sorted(comps, key=lambda c: -c["area"])
+    if comps:
+        comps = [c for c in comps if c["area"] > comps[0]["area"] * 0.06]
+    if len(comps) != count:
+        raise ValueError(f"found {len(comps)} keys, expected {count} separate keys")
+    comps.sort(key=lambda c: c["x"])
+    W, H = rgba.size
+    rects = [[round(c["x"] / W, 5), round(c["y"] / H, 5), round(c["w"] / W, 5), round(c["h"] / H, 5)] for c in comps]
+    return rgba, {"size": [W, H], "keys": rects}
+
+
+def save_machine(stem, data):
+    """face_<id> or keys_<id>; returns an error message, or None when imported."""
+    kind, mid = stem.split("_", 1)
+    if mid not in MACHINE_KEYS:
+        return f"{stem}: no machine called {mid}"
+    img = Image.open(io.BytesIO(data))
+    try:
+        out, layout = process_face(img) if kind == "face" else process_keys(img, MACHINE_KEYS[mid])
+    except ValueError as e:
+        return f"{stem}: {e}"
+    for old in (".png", ".jpg", ".webp", ".json"):
+        p = os.path.join(OUT, stem + old)
+        if os.path.exists(p):
+            os.remove(p)
+    out.save(os.path.join(OUT, stem + ".webp"), quality=88, method=6)
+    with open(os.path.join(OUT, stem + ".json"), "w") as fh:
+        json.dump(layout, fh)
+    return None
 
 
 def iter_inputs(src):
@@ -96,7 +206,7 @@ def save_icon(stem, data):
 
 def main(src):
     os.makedirs(OUT, exist_ok=True)
-    done, skipped = [], []
+    done, skipped, failed = [], [], []
     for name, data in iter_inputs(src):
         stem, ext = os.path.splitext(name.lower())
         if ext not in (".png", ".jpg", ".jpeg", ".webp"):
@@ -104,6 +214,13 @@ def main(src):
         stem = stem.replace("-", "_").replace(" ", "_")
         if stem == "app_icon" or stem.startswith("app_icon_"):
             (done if save_icon(stem, data) else skipped).append(stem)
+            continue
+        if re.fullmatch(r"(face|keys)_[a-z0-9]+", stem):
+            err = save_machine(stem, data)
+            if err:
+                failed.append(err)
+            else:
+                done.append(stem)
             continue
         match = next((spec for pat, spec in SPECS.items() if re.fullmatch(pat, stem)), None)
         if not match:
@@ -123,6 +240,8 @@ def main(src):
     print("imported:", ", ".join(sorted(done)) or "nothing")
     if skipped:
         print("ignored (name not recognised):", ", ".join(skipped))
+    for f in failed:
+        print("NOT imported:", f)
 
 
 if __name__ == "__main__":

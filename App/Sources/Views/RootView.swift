@@ -11,6 +11,7 @@ struct RootView: View {
     @State private var showShelf = false
     @State private var poweredOn = false
     @State private var inner = false
+    @State private var playing: PlayRequest?
 
     var body: some View {
         GeometryReader { geo in
@@ -49,6 +50,16 @@ struct RootView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
                 .presentationBackground(.black)
+        }
+        .fullScreenCover(item: $playing) { r in
+            TVView(tape: r.tape, startClip: r.clip)
+        }
+        .onChange(of: cam.wantsPlay) { _, want in
+            guard let tape = want else { return }
+            cam.wantsPlay = nil
+            showShelf = false
+            // The pocket camera plays back its newest video; a tape plays from the top.
+            playing = PlayRequest(tape: tape, clip: tape.format == .pocket ? tape.clips.last?.id : nil)
         }
         .onChange(of: cam.wantsShelf) { _, want in
             guard want else { return }

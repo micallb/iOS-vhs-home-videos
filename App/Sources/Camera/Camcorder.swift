@@ -15,8 +15,46 @@ final class Camcorder {
             UserDefaults.standard.set(format.rawValue, forKey: "format")
             // A different machine: the tape that was in the old one comes out.
             if let t = library.loaded, t.format != format { library.loadedID = nil }
+            if machine.format != format { machine = Camcorder.lastMachine(for: format) }
+            if format == .pocket { fader = .off }
         }
     }
+    /// The camcorder in your hand. Picking one also picks the tape it takes.
+    var machine: Machine {
+        didSet {
+            let d = UserDefaults.standard
+            d.set(machine.id, forKey: "machine")
+            d.set(machine.id, forKey: "machine.\(machine.format.rawValue)")
+            let mono = machine.screen == .evfMono
+            look.update { $0.monoFinder = mono }
+            if !machine.nightShot { night = false }
+            if !machine.controls.contains(.fade) { fader = .off }
+            if format != machine.format { format = machine.format }
+        }
+    }
+
+    private static func lastMachine(for f: TapeFormat) -> Machine {
+        UserDefaults.standard.string(forKey: "machine.\(f.rawValue)").flatMap(Machine.find)
+            .flatMap { $0.format == f ? $0 : nil } ?? Machine.standard(for: f)
+    }
+
+    /// The zoom, 1 at full wide.
+    private(set) var zoom: Double = 1
+    /// Held zoom key: -1 toward wide, +1 toward tele.
+    private(set) var zooming = 0
+    var maxZoom: Double { format == .pocket ? 2 : 6 }
+
+    /// Night mode, on the machines that have it.
+    var night = false {
+        didSet {
+            let n = night
+            look.update { $0.night = n }
+        }
+    }
+
+    /// The fader: armed, it fades the next take in from black, or the current one out.
+    enum Fader { case off, armed, running }
+    private(set) var fader: Fader = .off
     var dateStamp: Bool {
         didSet {
             look.update { $0.stampOn = dateStamp }
@@ -52,16 +90,23 @@ final class Camcorder {
     @ObservationIgnored private var micRate: Double = 0
     @ObservationIgnored private var take: (tape: UUID, file: String, started: Date)?
     @ObservationIgnored private var tick: Timer?
+    @ObservationIgnored private var zoomTimer: Timer?
+    @ObservationIgnored private var fadeTimer: Timer?
 
     init(library: TapeLibrary) {
         self.library = library
         let d = UserDefaults.standard
-        format = d.string(forKey: "format").flatMap(TapeFormat.init(rawValue:)) ?? .vhsc
+        let savedFormat = d.string(forKey: "format").flatMap(TapeFormat.init(rawValue:)) ?? .vhsc
+        let saved = d.string(forKey: "machine").flatMap(Machine.find)
+        let m = (saved?.format == savedFormat ? saved : nil) ?? Camcorder.lastMachine(for: savedFormat)
+        machine = m
+        format = m.format
         dateStamp = d.object(forKey: "dateStamp") == nil ? true : d.bool(forKey: "dateStamp")
-        let f = format, s = dateStamp
+        let f = format, s = dateStamp, mono = m.screen == .evfMono
         look.update {
             $0.format = f
             $0.stampOn = s
+            $0.monoFinder = mono
         }
         motionQueue.maxConcurrentOperationCount = 1
     }
@@ -108,7 +153,9 @@ final class Camcorder {
         guard cameraAccess == .granted, !recording else { return }
         position = position == .back ? .front : .back
         camera.configure(position: position, audio: micAccess == .granted) { [weak self] found in
-            if !found { self?.broken = true }
+            guard let self else { return }
+            if !found { self.broken = true }
+            if self.zoom > 1 { self.camera.setZoom(CGFloat(self.zoom)) }
         }
     }
 
@@ -198,9 +245,18 @@ final class Camcorder {
 
     func pressStartStop() {
         if recording {
-            stopRecording()
+            if fader == .armed {
+                // Fade to black, then stop.
+                runFade(to: 1) { [weak self] in
+                    self?.stopRecording()
+                    self?.runFade(to: 0, duration: 0) {}
+                }
+            } else if fader != .running {
+                stopRecording()
+            }
             return
         }
+        guard fader != .running else { return }
         guard live, !finishing else { return }
         let tape: Tape
         if format == .pocket {
@@ -229,6 +285,12 @@ final class Camcorder {
         take = (tape.id, file, Date())
         elapsed = 0
         recording = true
+        if fader == .armed {
+            // Fade in from black: the picture is already dark when the first frame lands.
+            look.update { $0.fade = 1 }
+            fade = 1
+            runFade(to: 0) {}
+        }
         tick?.invalidate()
         tick = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             self?.tickFired()
@@ -263,6 +325,105 @@ final class Camcorder {
             stopRecording()
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
         }
+    }
+
+    // MARK: Zoom, fader, night
+
+    func startZoom(_ direction: Int) {
+        guard live else { return }
+        zooming = direction < 0 ? -1 : 1
+        zoomTimer?.invalidate()
+        zoomTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
+            self?.zoomStep()
+        }
+    }
+
+    func stopZoom() {
+        zooming = 0
+        zoomTimer?.invalidate()
+        zoomTimer = nil
+    }
+
+    private func zoomStep() {
+        guard zooming != 0 else { return stopZoom() }
+        // A zoom motor's steady crawl: the same feel at wide and tele.
+        let next = zoom * exp(Double(zooming) * 0.9 / 30)
+        let z = max(1, min(next.isFinite ? next : 1, maxZoom))
+        guard z != zoom else { return }
+        zoom = z
+        camera.setZoom(CGFloat(z))
+    }
+
+    func toggleNight() {
+        guard machine.nightShot else { return }
+        night.toggle()
+    }
+
+    /// FADER: arms (or disarms) a fade for the next press of START/STOP.
+    func toggleFader() {
+        guard fader != .running, !finishing else { return }
+        fader = fader == .armed ? .off : .armed
+    }
+
+    private(set) var fade: Float = 0
+
+    private func runFade(to target: Float, duration: Double = 1.6, done: @escaping () -> Void) {
+        fadeTimer?.invalidate()
+        let from = fade
+        guard duration > 0 else {
+            fade = target
+            look.update { $0.fade = target }
+            if fader == .running { fader = .off }
+            return done()
+        }
+        fader = .running
+        let start = Date()
+        fadeTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30, repeats: true) { [weak self] t in
+            guard let self else { return t.invalidate() }
+            let k = Float(min(Date().timeIntervalSince(start) / duration, 1))
+            let v = from + (target - from) * k
+            self.fade = v
+            self.look.update { $0.fade = v }
+            if k >= 1 {
+                t.invalidate()
+                self.fadeTimer = nil
+                self.fader = .off
+                done()
+            }
+        }
+    }
+
+    // MARK: Pocket camera
+
+    /// Set by PLAY: the camcorder wants its tape shown on the TV.
+    var wantsPlay: Tape?
+
+    func pressPlay() {
+        guard !recording, !finishing else { return }
+        let tape = format == .pocket ? (library.loaded ?? library.tapes.first { $0.format == .pocket && !$0.clips.isEmpty })
+                                     : library.loaded
+        guard let tape, !tape.clips.isEmpty else {
+            flash(format == .pocket ? "NO VIDEOS" : "NO TAPE")
+            return
+        }
+        wantsPlay = tape
+    }
+
+    /// The last scene on the pocket camera's memory, if there is one to delete.
+    var lastScene: (tape: Tape, clip: Clip)? {
+        guard format == .pocket, let t = library.loaded, t.format == .pocket, let c = t.clips.last else { return nil }
+        return (t, c)
+    }
+
+    /// The trash key, once confirmed: the last scene goes.
+    func deleteLastScene() {
+        guard !recording, !finishing, let scene = lastScene else { return }
+        let c = scene.clip
+        var tape = scene.tape
+        tape.clips.removeAll { $0.id == c.id }
+        try? FileManager.default.removeItem(at: library.url(of: c, on: scene.tape))
+        library.update(tape)
+        flash("DELETED")
     }
 
     func flash(_ text: String) {

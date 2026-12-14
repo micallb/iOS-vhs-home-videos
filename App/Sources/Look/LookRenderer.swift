@@ -12,6 +12,12 @@ struct LookInput {
     /// Rolling-shutter skew from the gyro, in output pixels before the format's factor.
     var skew: Float = 0
     var zoom: Double = 1
+    /// The fader: 0 is a clear picture, 1 is black.
+    var fade: Float = 0
+    /// Infrared-style night mode: green, grainy, gained up.
+    var night = false
+    /// The viewfinder is a little black-and-white tube (the tape still gets colour).
+    var monoFinder = false
 }
 
 /// Thread-safe holder for the current LookInput (UI writes, video queue reads).
@@ -45,9 +51,10 @@ private struct TapeUniforms {
     var warmth: Float = 0, blackLift: Float = 0, highlightClip: Float = 0, headSwitch: Float = 0
     var wobble: Float = 0, dropout: Float = 0, interlace: Float = 0, blockSoft: Float = 0
     var crunch: Float = 0, skew: Float = 0, vignette: Float = 0, gamma: Float = 1
-    var bloom: Float = 0, hasPrev: Float = 0, pad1: Float = 0, pad2: Float = 0
+    var bloom: Float = 0, hasPrev: Float = 0, fade: Float = 0, night: Float = 0
 
-    init(_ p: LookParams, width: Int, height: Int, time: Float, frame: Float, skew: Float, hasPrev: Bool) {
+    init(_ p: LookParams, width: Int, height: Int, time: Float, frame: Float, skew: Float, hasPrev: Bool,
+         fade: Float, night: Bool) {
         self.width = Float(width); self.height = Float(height)
         self.time = time; self.frame = frame
         lumaBlur = p.lumaBlur; chromaBlur = p.chromaBlur; chromaShift = p.chromaShift; chromaLag = p.chromaLag
@@ -58,6 +65,8 @@ private struct TapeUniforms {
         let s = skew * p.rollingShutter
         self.skew = s.isFinite ? max(-40, min(40, s)) : 0
         self.hasPrev = hasPrev ? 1 : 0
+        self.fade = fade.isFinite ? max(0, min(fade, 1)) : 0
+        self.night = night ? 1 : 0
     }
 }
 
@@ -171,7 +180,8 @@ final class LookRenderer {
         let t = Float(CACurrentMediaTime() - start).truncatingRemainder(dividingBy: 10_000)
         let prev = previous
         var tu = TapeUniforms(format.look, width: ow, height: oh, time: t, frame: frameCount,
-                              skew: input.skew, hasPrev: prev != nil)
+                              skew: input.skew, hasPrev: prev != nil,
+                              fade: input.fade, night: input.night)
         let pass2 = MTLRenderPassDescriptor()
         pass2.colorAttachments[0].texture = out.texture
         pass2.colorAttachments[0].loadAction = .dontCare
@@ -194,6 +204,8 @@ final class LookRenderer {
             if let e3 = cmd.makeRenderCommandEncoder(descriptor: pass3) {
                 e3.setRenderPipelineState(displayPipeline)
                 e3.setFragmentTexture(out.texture, index: 0)
+                var mono: SIMD4<Float> = [input.monoFinder ? 1 : 0, 0, 0, 0]
+                e3.setFragmentBytes(&mono, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
                 e3.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
                 e3.endEncoding()
                 cmd.present(drawable)

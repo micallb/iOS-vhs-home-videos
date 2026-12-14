@@ -10,6 +10,7 @@ struct SettingsView: View {
         @Bindable var s = settings
         NavigationStack {
             Form {
+                MachinePicker()
                 Section("iPhone Duo") {
                     Picker("Layout", selection: $s.layoutMode) {
                         ForEach(LayoutMode.allCases) { Text($0.name).tag($0) }
@@ -117,5 +118,76 @@ private struct AppIconPicker: View {
                 }
             }
         }
+    }
+}
+
+/// The camera bag: every machine, grouped by the tape it takes.
+struct MachinePicker: View {
+    @Environment(Camcorder.self) var cam
+
+    var body: some View {
+        ForEach(TapeFormat.allCases, id: \.self) { f in
+            Section(f == .pocket ? "Pocket cameras" : f.legend) {
+                ForEach(Machine.all.filter { $0.format == f }) { m in
+                    Button {
+                        guard !cam.recording, !cam.finishing, cam.machine != m else { return }
+                        if UIAccessibility.isReduceMotionEnabled { cam.machine = m } else {
+                            withAnimation(.easeInOut(duration: 0.3)) { cam.machine = m }
+                        }
+                    } label: {
+                        HStack(spacing: 14) {
+                            MachineThumb(machine: m)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(m.name).font(.headline).foregroundStyle(.primary)
+                                Text(detail(m)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if cam.machine == m {
+                                Image(systemName: "checkmark").foregroundStyle(.tint)
+                            }
+                        }
+                    }
+                    .disabled(cam.recording || cam.finishing)
+                    .accessibilityAddTraits(cam.machine == m ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func detail(_ m: Machine) -> String {
+        var parts = [String(m.year)]
+        switch m.screen {
+        case .lcd: parts.append(m.format == .pocket ? "Screen" : "Flip-out LCD")
+        case .evfMono: parts.append("B&W viewfinder")
+        case .evfColor: parts.append("Colour viewfinder")
+        }
+        if m.nightShot { parts.append("Night mode") }
+        if m.controls.contains(.fade) { parts.append("Fader") }
+        return parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+/// The machine's photo if there is one, otherwise a swatch of its body.
+private struct MachineThumb: View {
+    let machine: Machine
+
+    var body: some View {
+        Group {
+            if let img = Skin.thumbnail("face_\(machine.id)", maxPixels: 160) {
+                Image(uiImage: img).resizable().scaledToFit()
+            } else {
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(LinearGradient(colors: [machine.bodyTop, machine.bodyBottom], startPoint: .top, endPoint: .bottom))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(Color.black)
+                            .frame(width: 22, height: 16)
+                            .offset(y: -6)
+                    )
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.white.opacity(0.2), lineWidth: 0.5))
+            }
+        }
+        .frame(width: 40, height: 52)
+        .accessibilityHidden(true)
     }
 }

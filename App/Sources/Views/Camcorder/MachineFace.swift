@@ -1,0 +1,283 @@
+import SwiftUI
+import UIKit
+
+// A photographed camcorder (see ASSETS.md, "Camcorders"): `face_<id>` is the machine seen
+// from the operator's side with its screen and key strip cut out, `keys_<id>` is a strip
+// of its real keys. scripts/import_skin.py measures both and writes the JSON read here.
+
+/// Where the holes are in a face photo, as fractions of its size.
+struct FaceLayout: Decodable {
+    let size: [Double]
+    let screen: [Double]
+    let keys: [Double]?
+
+    var aspect: CGFloat {
+        guard size.count == 2, size[0] > 0, size[1] > 0 else { return 2.0 / 3 }
+        return CGFloat(size[0] / size[1])
+    }
+}
+
+/// Where each key sits in a key-strip photo, as fractions of its size.
+struct KeyStripLayout: Decodable {
+    let size: [Double]
+    let keys: [[Double]]
+}
+
+extension CGRect {
+    /// A rect from four fractions, placed in `box`; nil if the numbers are no good.
+    init?(fractions f: [Double]?, in box: CGRect) {
+        guard let f, f.count == 4, f.allSatisfy({ $0.isFinite }), f[2] > 0, f[3] > 0 else { return nil }
+        self.init(x: box.minX + CGFloat(f[0]) * box.width, y: box.minY + CGFloat(f[1]) * box.height,
+                  width: CGFloat(f[2]) * box.width, height: CGFloat(f[3]) * box.height)
+    }
+}
+
+/// The photographs for one machine, if they were supplied.
+struct MachinePhotos {
+    let face: UIImage
+    let layout: FaceLayout
+    /// The key strip, only when it has exactly the machine's keys.
+    let strip: UIImage?
+    let stripLayout: KeyStripLayout?
+
+    static func load(_ m: Machine) -> MachinePhotos? {
+        guard let face = Skin.image("face_\(m.id)"),
+              let layout = Skin.decode(FaceLayout.self, "face_\(m.id)"),
+              layout.screen.count == 4 else { return nil }
+        var strip: UIImage?, stripLayout: KeyStripLayout?
+        if let img = Skin.image("keys_\(m.id)"), let l = Skin.decode(KeyStripLayout.self, "keys_\(m.id)"),
+           l.keys.count == m.controls.count, l.keys.allSatisfy({ $0.count == 4 }) {
+            strip = img
+            stripLayout = l
+        }
+        return MachinePhotos(face: face, layout: layout, strip: strip, stripLayout: stripLayout)
+    }
+
+    private static let crops = NSCache<NSString, UIImage>()
+
+    /// One key cut out of the strip photo.
+    func key(_ i: Int, machine: Machine) -> UIImage? {
+        guard let strip, let l = stripLayout, i >= 0, i < l.keys.count, let cg = strip.cgImage else { return nil }
+        let name = "\(machine.id).\(i)" as NSString
+        if let img = Self.crops.object(forKey: name) { return img }
+        let w = CGFloat(cg.width), h = CGFloat(cg.height)
+        guard let r = CGRect(fractions: l.keys[i], in: CGRect(x: 0, y: 0, width: w, height: h))?.integral,
+              let piece = cg.cropping(to: r.intersection(CGRect(x: 0, y: 0, width: w, height: h))) else { return nil }
+        let img = UIImage(cgImage: piece, scale: strip.scale, orientation: .up)
+        Self.crops.setObject(img, forKey: name)
+        return img
+    }
+}
+
+/// The photographed machine: the live picture behind its screen, its own keys working.
+struct MachineFace: View {
+    @Environment(Camcorder.self) var cam
+    @Environment(MotionLight.self) var light
+    let photos: MachinePhotos
+    let showMenu: () -> Void
+    let askDelete: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let a = photos.layout.aspect
+            let w = min(geo.size.width, geo.size.height * a), h = w / max(a, 0.01)
+            let box = CGRect(x: (geo.size.width - w) / 2, y: (geo.size.height - h) / 2, width: w, height: h)
+            ZStack(alignment: .topLeading) {
+                if let screen = CGRect(fractions: photos.layout.screen, in: box) {
+                    screenView(screen)
+                }
+                Image(uiImage: photos.face)
+                    .resizable()
+                    .frame(width: box.width, height: box.height)
+                    .overlay(
+                        LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.12)],
+                                       startPoint: UnitPoint(x: 0.2 + light.tilt.x * 0.3, y: 0),
+                                       endPoint: UnitPoint(x: 0.8, y: 1 + light.tilt.y * 0.3))
+                            .blendMode(.overlay)
+                    )
+                    .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
+                    .offset(x: box.minX, y: box.minY)
+                    .allowsHitTesting(false)
+                if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    keys(in: slot)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+
+    /// The live picture fills the hole (4:3, cropped to it), with the camcorder's display over it.
+    private func screenView(_ r: CGRect) -> some View {
+        let fillW = max(r.width, r.height * 4 / 3), fillH = fillW * 3 / 4
+        return ZStack {
+            ViewfinderScreen(renderer: cam.renderer)
+                .frame(width: fillW, height: fillH)
+            ViewfinderOSD(width: min(r.width, fillW))
+                .frame(width: r.width, height: r.height)
+        }
+        .frame(width: r.width, height: r.height)
+        .clipped()
+        .offset(x: r.minX, y: r.minY)
+    }
+
+    @ViewBuilder private func keys(in slot: CGRect) -> some View {
+        let controls = cam.machine.controls
+        if let l = photos.stripLayout, l.size.count == 2, l.size[0] > 0, l.size[1] > 0 {
+            // The strip photo, fitted into the slot; each key is cut out and pressable.
+            let sa = CGFloat(l.size[0] / l.size[1])
+            let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
+            let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
+            ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
+                if let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i, machine: cam.machine) {
+                    ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
+                        Image(uiImage: img)
+                            .resizable()
+                            .frame(width: r.width, height: r.height)
+                            .brightness(down ? -0.08 : 0)
+                            .scaleEffect(down ? 0.97 : 1)
+                            .offset(y: down ? 1.5 : 0)
+                            .shadow(color: .black.opacity(down ? 0.2 : 0.5), radius: down ? 1 : 2.5, y: down ? 0.5 : 2)
+                    }
+                    .frame(width: r.width, height: r.height)
+                    .offset(x: r.minX, y: r.minY)
+                }
+            }
+        } else {
+            // No strip photo yet: drawn keys sit in the slot.
+            let n = CGFloat(max(controls.count, 1))
+            let gap = slot.width * 0.02
+            let kw = max((slot.width - gap * (n - 1)) / n, 1)
+            ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
+                ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
+                    DrawnKey(control: c, down: down, light: cam.machine.isLight)
+                }
+                .frame(width: kw, height: slot.height)
+                .offset(x: slot.minX + CGFloat(i) * (kw + gap), y: slot.minY)
+            }
+        }
+    }
+}
+
+/// A key drawn to stand in for a photographed one.
+struct DrawnKey: View {
+    let control: Control
+    let down: Bool
+    let light: Bool
+
+    var body: some View {
+        let red = control == .record
+        let cap: [Color] = red ? [Color(red: 0.85, green: 0.12, blue: 0.10), Color(red: 0.45, green: 0.04, blue: 0.03)]
+                               : light ? [Color(white: 0.92), Color(white: 0.72)] : [Color(white: 0.30), Color(white: 0.13)]
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(LinearGradient(colors: cap, startPoint: .top, endPoint: .bottom))
+                .grain(0.15)
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(LinearGradient(colors: [.white.opacity(0.3), .black.opacity(0.5)],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+            Text(control == .record ? "\u{25CF}" : control.legend)
+                .font(.system(size: 9, weight: .heavy).width(.condensed))
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .foregroundStyle(red ? .white.opacity(0.85) : light ? .black.opacity(0.6) : .white.opacity(0.75))
+                .padding(.horizontal, 2)
+        }
+        .brightness(down ? -0.07 : 0)
+        .offset(y: down ? 1.5 : 0)
+        .shadow(color: .black.opacity(down ? 0.3 : 0.6), radius: down ? 1 : 2, y: down ? 0.5 : 2)
+    }
+}
+
+/// One of the machine's controls: press it and the camcorder does what the real one did.
+/// The zoom keys act while held; every other key acts when it is let go.
+struct ControlKey<Content: View>: View {
+    @Environment(Camcorder.self) var cam
+    @Environment(AppSettings.self) var settings
+    let control: Control
+    let showMenu: () -> Void
+    let askDelete: () -> Void
+    @ViewBuilder let content: (Bool) -> Content
+    @State private var down = false
+
+    var body: some View {
+        content(down)
+            .animation(.easeOut(duration: 0.08), value: down)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { _ in
+                        guard !down else { return }
+                        down = true
+                        press()
+                    }
+                    .onEnded { g in
+                        down = false
+                        release(inside: abs(g.translation.width) < 60 && abs(g.translation.height) < 60)
+                    }
+            )
+            .accessibilityElement()
+            .accessibilityLabel(control.spoken)
+            .accessibilityValue(state)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction {
+                press()
+                if control == .zoomIn || control == .zoomOut {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { release(inside: true) }
+                } else {
+                    release(inside: true)
+                }
+            }
+    }
+
+    private var state: String {
+        switch control {
+        case .record: return cam.recording ? "Recording" : ""
+        case .date: return cam.dateStamp ? "On" : "Off"
+        case .night: return cam.night ? "On" : "Off"
+        case .fade: return cam.fader == .armed ? "Armed" : ""
+        case .selfie: return cam.position == .front ? "Facing you" : ""
+        default: return ""
+        }
+    }
+
+    private func haptic(_ s: UIImpactFeedbackGenerator.FeedbackStyle, _ k: CGFloat = 1) {
+        if settings.haptics { UIImpactFeedbackGenerator(style: s).impactOccurred(intensity: k) }
+    }
+
+    private func press() {
+        switch control {
+        case .zoomIn:
+            haptic(.soft, 0.6)
+            cam.startZoom(1)
+        case .zoomOut:
+            haptic(.soft, 0.6)
+            cam.startZoom(-1)
+        case .record: haptic(.heavy)
+        default: haptic(.rigid, 0.8)
+        }
+    }
+
+    private func release(inside: Bool) {
+        switch control {
+        case .zoomIn, .zoomOut:
+            cam.stopZoom()
+            return
+        default: break
+        }
+        guard inside else { return }
+        switch control {
+        case .record: cam.pressStartStop()
+        case .date: cam.dateStamp.toggle()
+        case .selfie: cam.flipCamera()
+        case .eject: withAnimation(.spring(response: 0.3, dampingFraction: 0.75)) { cam.ejectOrLoad() }
+        case .play: cam.pressPlay()
+        case .menu: showMenu()
+        case .night: cam.toggleNight()
+        case .fade: cam.toggleFader()
+        case .trash:
+            if cam.lastScene != nil { askDelete() } else { cam.flash("NO VIDEOS") }
+        case .zoomIn, .zoomOut: break
+        }
+    }
+}

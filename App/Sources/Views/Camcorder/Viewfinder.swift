@@ -88,6 +88,15 @@ struct ViewfinderOSD: View {
                         } else {
                             PixelText("STBY", dot: dot)
                         }
+                        VStack(alignment: .leading, spacing: dot * 3) {
+                            if cam.fader == .armed {
+                                PixelText("FADER", dot: dot).opacity(blink ? 1 : 0.3)
+                            }
+                            if cam.night {
+                                PixelText("NIGHT", dot: dot, color: Color(red: 0.6, green: 1, blue: 0.6))
+                            }
+                        }
+                        .padding(.leading, dot * 6)
                         Spacer()
                         VStack(alignment: .trailing, spacing: dot * 3) {
                             BatteryGauge(level: battery, dot: dot)
@@ -98,6 +107,10 @@ struct ViewfinderOSD: View {
                         }
                     }
                     Spacer()
+                    if cam.zooming != 0 {
+                        ZoomBar(zoom: cam.zoom, maxZoom: cam.maxZoom, dot: dot)
+                        Spacer()
+                    }
                     if let m = cam.message {
                         PixelText(m, dot: dot * 1.3)
                             .opacity(blink ? 1 : 0.15)
@@ -174,5 +187,30 @@ struct BatteryGauge: View {
         }
         .frame(width: dot * 17, height: dot * 8)
         .accessibilityLabel("Battery")
+    }
+}
+
+/// The W–T zoom scale that shows while the rocker is held.
+struct ZoomBar: View {
+    let zoom: Double
+    let maxZoom: Double
+    let dot: CGFloat
+
+    var body: some View {
+        let span = log(max(maxZoom, 1.01))
+        let z = zoom.isFinite ? max(1, min(zoom, maxZoom)) : 1
+        let k = CGFloat(max(0, min(log(z) / span, 1)))
+        let track = dot * 60
+        HStack(spacing: dot * 3) {
+            PixelText("W", dot: dot)
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.85)).frame(width: track, height: dot)
+                Rectangle().fill(Color.white).frame(width: max(dot * 2, track * k), height: dot * 3)
+            }
+            .frame(width: track, height: dot * 5)
+            PixelText("T", dot: dot)
+        }
+        .shadow(color: .black.opacity(0.8), radius: 0, x: dot * 0.6, y: dot * 0.6)
+        .accessibilityHidden(true)
     }
 }

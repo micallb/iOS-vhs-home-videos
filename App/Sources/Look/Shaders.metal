@@ -32,7 +32,7 @@ struct TapeUniforms {
     float warmth; float blackLift; float highlightClip; float headSwitch;
     float wobble; float dropout; float interlace; float blockSoft;
     float crunch; float skew; float vignette; float gamma;
-    float bloom; float hasPrev; float pad1; float pad2;
+    float bloom; float hasPrev; float fade; float night;
 };
 
 static float hash11(float p) {
@@ -188,6 +188,13 @@ fragment float4 tape_fragment(VOut in [[stage_in]],
 
     float3 c = yiq2rgb(float3(Y, IQ * u.saturation));
 
+    // Night mode: the sensor gained right up, everything rendered in phosphor green.
+    if (u.night > 0.5) {
+        float n = clamp(Y * 1.9 + 0.04, 0.0, 1.0);
+        n += (hash12(px * 1.7 + fr * 3.0) - 0.5) * 0.16;
+        c = float3(0.30, 1.0, 0.36) * n + float3(0.0, 0.03, 0.0);
+    }
+
     // Grade: warm or cool whites, blown highlights, lifted blacks, bloom, vignette.
     c *= float3(1.0 + u.warmth * 0.07, 1.0 + u.warmth * 0.015, 1.0 - u.warmth * 0.09);
     c = pow(max(c, float3(0.0)), float3(max(u.gamma, 0.2)));
@@ -197,13 +204,24 @@ fragment float4 tape_fragment(VOut in [[stage_in]],
     c = mix(c, float3(1.0), smoothstep(0.78, 1.0, lum) * u.highlightClip * 0.55);
     c = c * (1.0 - u.blackLift) + u.blackLift;
     float d = distance(in.uv, float2(0.5));
-    c *= 1.0 - u.vignette * smoothstep(0.35, 0.85, d);
+    c *= 1.0 - (u.vignette + u.night * 0.35) * smoothstep(0.35, 0.85, d);
+    c *= 1.0 - clamp(u.fade, 0.0, 1.0);
     return float4(clamp(c, 0.0, 1.0), 1.0);
 }
 
-fragment float4 display_fragment(VOut in [[stage_in]], texture2d<float> img [[texture(0)]]) {
+fragment float4 display_fragment(VOut in [[stage_in]], texture2d<float> img [[texture(0)]],
+                                 constant float4 &d [[buffer(0)]]) {
     constexpr sampler s(filter::linear, address::clamp_to_edge);
-    return float4(img.sample(s, in.uv).rgb, 1.0);
+    float3 c = img.sample(s, in.uv).rgb;
+    if (d.x > 0.5) {
+        // A tiny monochrome viewfinder tube: slightly blue-white, soft scan lines.
+        float y = dot(c, float3(0.299, 0.587, 0.114));
+        y = pow(clamp(y * 1.08, 0.0, 1.0), 0.9);
+        float h = max(float(img.get_height()), 1.0);
+        y *= 0.88 + 0.12 * sin(in.uv.y * h * 3.14159);
+        c = float3(y * 0.93, y * 0.97, y);
+    }
+    return float4(c, 1.0);
 }
 
 // MARK: - The CRT television
