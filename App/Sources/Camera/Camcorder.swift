@@ -157,10 +157,13 @@ final class Camcorder {
         }
     }
 
+    /// Called whenever the window changes size or turns. Opening or folding the Duo moves
+    /// the app to another screen without the interface turning, so the camera is always told.
     func setInterfaceOrientation(_ o: UIInterfaceOrientation) {
-        guard o != .unknown, o != orientation else { return }
-        orientation = o
+        guard o != .unknown else { return }
         camera.setOrientation(o)
+        guard o != orientation else { return }
+        orientation = o
         if motion.isGyroActive {
             motion.stopGyroUpdates()
             startMotion()

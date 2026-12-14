@@ -14,6 +14,13 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var audioInput: AVCaptureDeviceInput?
     private var orientation: AVCaptureVideoOrientation = .portrait
     private var position: AVCaptureDevice.Position = .back
+    /// The angle that keeps the picture upright on the screen it's shown on, from the
+    /// system's rotation coordinator (session queue). nil: fall back on `orientation`.
+    private var rotation: CGFloat?
+    /// Main thread only: the coordinator follows this camera on this window's screen.
+    private var coordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationWatch: NSKeyValueObservation?
+    private var watchedDevice: AVCaptureDevice?
 
     /// Set before `start()`; called on the capture queues.
     var onVideo: ((CMSampleBuffer) -> Void)?
@@ -55,6 +62,7 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
                 videoInput = input
                 Self.choose43Format(device)
                 found = true
+                DispatchQueue.main.async { [weak self] in self?.watchRotation(device) }
             }
             if audio, audioInput == nil, Self.isAuthorized(.audio),
                let mic = AVCaptureDevice.default(for: .audio),
@@ -105,6 +113,42 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             orientation = v
             applyConnection()
         }
+        // The window may have moved to the other screen (folded or opened): follow it.
+        if let d = watchedDevice { watchRotation(d) }
+    }
+
+    /// Main thread. The inner and cover screens of a foldable don't sit the same way round
+    /// to the camera, so which way the interface is turned isn't enough to know which way
+    /// is up. The rotation coordinator knows how the camera is mounted relative to the
+    /// screen the window is on, and how the phone is held.
+    private func watchRotation(_ device: AVCaptureDevice) {
+        rotationWatch?.invalidate()
+        rotationWatch = nil
+        coordinator = nil
+        watchedDevice = device
+        guard let layer = Self.windowLayer() else {
+            sessionQueue.async { [self] in
+                rotation = nil
+                applyConnection()
+            }
+            return
+        }
+        let c = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: layer)
+        coordinator = c
+        rotationWatch = c.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.initial, .new]) { [weak self] c, _ in
+            let a = c.videoRotationAngleForHorizonLevelPreview
+            guard let self else { return }
+            self.sessionQueue.async {
+                self.rotation = a.isFinite ? a : nil
+                self.applyConnection()
+            }
+        }
+    }
+
+    private static func windowLayer() -> CALayer? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return (scene?.keyWindow ?? scene?.windows.first)?.layer
     }
 
     /// Optical/digital zoom on the device itself, clamped to what it supports.
@@ -121,7 +165,11 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
 
     private func applyConnection() {
         guard let c = videoOutput.connection(with: .video) else { return }
-        if c.isVideoOrientationSupported { c.videoOrientation = orientation }
+        if let r = rotation, c.isVideoRotationAngleSupported(r) {
+            c.videoRotationAngle = r
+        } else if c.isVideoOrientationSupported {
+            c.videoOrientation = orientation
+        }
         if c.isVideoMirroringSupported {
             c.automaticallyAdjustsVideoMirroring = false
             c.isVideoMirrored = position == .front
