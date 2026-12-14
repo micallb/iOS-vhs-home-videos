@@ -24,12 +24,12 @@ struct CamcorderView: View {
                         if landscape {
                             let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
                             HStack(spacing: pad) {
-                                LCDPanel().frame(width: max(panelW, 1))
+                                MachineScreen().frame(width: max(panelW, 1))
                                 ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
                             }
                         } else {
                             VStack(spacing: pad) {
-                                LCDPanel()
+                                MachineScreen()
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
                             }
                         }
@@ -102,6 +102,13 @@ struct BodyShell: View {
                 }
             }
             .grain(cam.format == .pocket ? 0.05 : 0.14)
+            .overlay {
+                GeometryReader { g in
+                    BodyStripe(colors: cam.machine.stripe)
+                        .frame(width: g.size.width)
+                        .position(x: g.size.width / 2, y: g.size.height * 0.56)
+                }
+            }
             .overlay(
                 shape.fill(RadialGradient(colors: [.white.opacity(t.gloss), .clear],
                                           center: UnitPoint(x: 0.3 + light.tilt.x * 0.3, y: 0.05 + light.tilt.y * 0.2),
@@ -162,6 +169,15 @@ struct ControlPanel: View {
     private static let onBody: Set<Control> = [.record, .zoomIn, .zoomOut, .eject]
 
     var body: some View {
+        if cam.format == .pocket {
+            PocketControls(showMenu: showMenu, askDelete: askDelete)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            camcorderControls
+        }
+    }
+
+    @ViewBuilder private var camcorderControls: some View {
         let extra = cam.machine.controls.filter { !Self.onBody.contains($0) }
         let keys = ForEach(extra, id: \.self) { c in
             ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in

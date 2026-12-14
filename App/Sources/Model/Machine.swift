@@ -66,6 +66,8 @@ struct Machine: Identifiable, Equatable {
     let bodyTop: Color
     let bodyBottom: Color
     var gloss: Double = 0.1
+    /// Pinstripes moulded across the body, top to bottom.
+    var stripe: [Color] = []
     /// Infrared night mode, like the late-90s camcorders had.
     var nightShot = false
 
@@ -75,13 +77,15 @@ struct Machine: Identifiable, Equatable {
         // VHS-C
         Machine(id: "shoulder84", name: "Shoulder C", year: 1984, format: .vhsc, screen: .evfMono,
                 controls: [.record, .zoomOut, .zoomIn, .date, .eject, .menu],
-                bodyTop: Color(white: 0.30), bodyBottom: Color(white: 0.14)),
+                bodyTop: Color(white: 0.30), bodyBottom: Color(white: 0.14),
+                stripe: [Color(red: 0.85, green: 0.12, blue: 0.10), Color(red: 0.95, green: 0.55, blue: 0.10)]),
         Machine(id: "palm91", name: "Palm", year: 1991, format: .vhsc, screen: .evfMono,
                 controls: [.record, .zoomOut, .zoomIn, .fade, .date, .eject, .menu],
                 bodyTop: Color(white: 0.22), bodyBottom: Color(white: 0.09)),
         Machine(id: "compact93", name: "Compact", year: 1993, format: .vhsc, screen: .evfMono,
                 controls: [.record, .zoomOut, .zoomIn, .fade, .eject, .menu],
-                bodyTop: Color(red: 0.25, green: 0.26, blue: 0.28), bodyBottom: Color(white: 0.10)),
+                bodyTop: Color(red: 0.25, green: 0.26, blue: 0.28), bodyBottom: Color(white: 0.10),
+                stripe: [Color(red: 0.15, green: 0.45, blue: 0.85)]),
         // 8 mm / Hi8
         Machine(id: "passport89", name: "Passport", year: 1989, format: .hi8, screen: .evfMono,
                 controls: [.record, .zoomOut, .zoomIn, .date, .eject, .menu],
@@ -103,7 +107,8 @@ struct Machine: Identifiable, Equatable {
                 gloss: 0.18, nightShot: true),
         Machine(id: "indie02", name: "Indie 24", year: 2002, format: .minidv, screen: .lcd,
                 controls: [.record, .zoomOut, .zoomIn, .fade, .date, .eject, .menu],
-                bodyTop: Color(white: 0.16), bodyBottom: Color(white: 0.05)),
+                bodyTop: Color(white: 0.16), bodyBottom: Color(white: 0.05),
+                stripe: [Color(red: 0.75, green: 0.10, blue: 0.08)]),
         // Pocket cameras
         Machine(id: "ultra07", name: "Pocket", year: 2007, format: .pocket, screen: .lcd,
                 controls: [.zoomIn, .play, .record, .trash, .zoomOut, .menu],
