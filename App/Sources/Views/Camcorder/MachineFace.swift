@@ -121,16 +121,24 @@ struct MachinePhotos {
 }
 
 /// The photographed machine: the live picture behind its screen, its own keys working.
+/// Tap the screen (or eyecup) to bring it up close: it fills the view, with the
+/// START/STOP and zoom keys under your thumb.
 struct MachineFace: View {
     @Environment(Camcorder.self) var cam
     @Environment(MotionLight.self) var light
     let photos: MachinePhotos
+    /// The machine these photos are of. Held here, never read from the camcorder: while a
+    /// switch animates, this view is still drawn once after the camcorder has moved on.
+    let machine: Machine
     let showMenu: () -> Void
     let askDelete: () -> Void
     /// The camcorder raised to your eye: the eyepiece fills the view.
     @State private var eyeUp = false
 
-    private var hasEyepiece: Bool { cam.machine.screen != .lcd }
+    private var hasEyepiece: Bool { machine.screen != .lcd }
+
+    /// Whether the photo's key strip is the one for this machine (it always should be).
+    private var stripMatches: Bool { photos.stripLayout.map { $0.keys.count == machine.controls.count } ?? true }
 
     var body: some View {
         GeometryReader { geo in
@@ -167,10 +175,10 @@ struct MachineFace: View {
                     .allowsHitTesting(false)
                 if eyeUp {
                     thumbKeys(in: geo.size)
-                } else if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                } else if stripMatches, let slot = CGRect(fractions: photos.layout.keys, in: box) {
                     keys(in: slot)
                 }
-                if hasEyepiece, cam.cameraAccess != .denied,
+                if cam.cameraAccess != .denied,
                    let screen = CGRect(fractions: photos.layout.screen, in: box) {
                     // Put your eye to the eyecup, or take it away.
                     Color.clear
@@ -180,7 +188,9 @@ struct MachineFace: View {
                         .onTapGesture { raise(!eyeUp) }
                         .accessibilityElement()
                         .accessibilityLabel("Viewfinder")
-                        .accessibilityHint(eyeUp ? "Lowers the camcorder from your eye" : "Raises the camcorder to your eye")
+                        .accessibilityHint(hasEyepiece
+                            ? (eyeUp ? "Lowers the camcorder from your eye" : "Raises the camcorder to your eye")
+                            : (eyeUp ? "Moves the screen back" : "Brings the screen up close"))
                         .accessibilityAddTraits(.isButton)
                 }
             }
@@ -210,14 +220,14 @@ struct MachineFace: View {
 
     /// With the camcorder at your eye, your thumb is on its START/STOP and zoom keys.
     @ViewBuilder private func thumbKeys(in size: CGSize) -> some View {
-        let controls = cam.machine.controls
+        let controls = machine.controls
         let wanted: [Control] = [.zoomOut, .zoomIn, .record]
         let h: CGFloat = 46
         HStack(spacing: 14) {
             ForEach(wanted, id: \.self) { c in
                 if let i = controls.firstIndex(of: c) {
                     ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
-                        if let img = photos.key(i), img.size.height > 0 {
+                        if stripMatches, let img = photos.key(i), img.size.height > 0 {
                             let w = h * img.size.width / img.size.height
                             Image(uiImage: img)
                                 .resizable()
@@ -226,7 +236,7 @@ struct MachineFace: View {
                                 .offset(y: down ? 1.5 : 0)
                                 .shadow(color: .black.opacity(down ? 0.2 : 0.6), radius: down ? 1 : 4, y: down ? 0.5 : 3)
                         } else {
-                            DrawnKey(control: c, down: down, light: cam.machine.isLight)
+                            DrawnKey(control: c, down: down, light: machine.isLight)
                                 .frame(width: c == .record ? 92 : 54, height: c == .record ? 56 : h)
                         }
                     }
@@ -253,14 +263,14 @@ struct MachineFace: View {
     }
 
     @ViewBuilder private func keys(in slot: CGRect) -> some View {
-        let controls = cam.machine.controls
+        let controls = machine.controls
         if let l = photos.stripLayout, l.size.count == 2, l.size[0] > 0, l.size[1] > 0 {
             // The strip photo, fitted into the slot; each key is cut out and pressable.
             let sa = CGFloat(l.size[0] / l.size[1])
             let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
             let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
             ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
-                if let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i) {
+                if i < l.keys.count, let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i) {
                     // Small keys still get a finger-sized place to press.
                     let tw = max(r.width, 30), th = max(r.height, 36)
                     ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
@@ -284,7 +294,7 @@ struct MachineFace: View {
             let kw = max((slot.width - gap * (n - 1)) / n, 1)
             ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
                 ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
-                    DrawnKey(control: c, down: down, light: cam.machine.isLight)
+                    DrawnKey(control: c, down: down, light: machine.isLight)
                 }
                 .frame(width: kw, height: slot.height)
                 .offset(x: slot.minX + CGFloat(i) * (kw + gap), y: slot.minY)

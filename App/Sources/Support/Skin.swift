@@ -87,10 +87,25 @@ enum Skin {
 
     /// A layout file written next to an image by scripts/import_skin.py.
     static func decode<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Skin"),
-              let data = try? Data(contentsOf: url) else { return nil }
+        let key = (name + ".json") as NSString
+        let data: Data
+        if let d = layouts.object(forKey: key) {
+            data = d as Data
+        } else {
+            if isMissing(name + ".json") { return nil }
+            guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Skin"),
+                  let d = try? Data(contentsOf: url) else {
+                markMissing(name + ".json")
+                return nil
+            }
+            layouts.setObject(d as NSData, forKey: key)
+            data = d
+        }
         return try? JSONDecoder().decode(T.self, from: data)
     }
+
+    /// Layout files, read once (views ask for them on every redraw).
+    private static let layouts = NSCache<NSString, NSData>()
 }
 
 /// Generated textures used when no photographic skin is supplied.

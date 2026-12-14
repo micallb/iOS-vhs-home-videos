@@ -8,6 +8,8 @@ struct CamcorderView: View {
     @Environment(AppSettings.self) var settings
     let showMenu: () -> Void
     @State private var confirmDelete = false
+    /// The drawn machine's screen brought up close.
+    @State private var finderUp = false
 
     var body: some View {
         GeometryReader { geo in
@@ -21,7 +23,7 @@ struct CamcorderView: View {
                         if size.height > size.width * 1.75 {
                             Nameplate(onBody: false).padding(.top, 4)
                         }
-                        MachineFace(photos: photos, showMenu: showMenu, askDelete: { confirmDelete = true })
+                        MachineFace(photos: photos, machine: cam.machine, showMenu: showMenu, askDelete: { confirmDelete = true })
                     }
                     .id(cam.machine.id)
                     .transition(.opacity)
@@ -30,7 +32,7 @@ struct CamcorderView: View {
                         if landscape {
                             let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
                             HStack(spacing: pad) {
-                                MachineScreen().frame(width: max(panelW, 1))
+                                MachineScreen().frame(width: max(panelW, 1)).contentShape(Rectangle()).onTapGesture { setFinder(true) }
                                 VStack(spacing: 8) {
                                     ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
                                     Nameplate()
@@ -38,7 +40,7 @@ struct CamcorderView: View {
                             }
                         } else {
                             VStack(spacing: pad) {
-                                MachineScreen()
+                                MachineScreen().contentShape(Rectangle()).onTapGesture { setFinder(true) }
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
                                 Nameplate()
                             }
@@ -46,11 +48,19 @@ struct CamcorderView: View {
                     }
                     .padding(pad)
                     .background(BodyShell())
+                    .overlay {
+                        if finderUp {
+                            FullFinder(close: { setFinder(false) }, showMenu: showMenu, askDelete: { confirmDelete = true })
+                                .clipShape(RoundedRectangle(cornerRadius: 30, style: .continuous))
+                                .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                        }
+                    }
                 }
             }
             .frame(width: size.width, height: size.height)
             .animation(.easeInOut(duration: 0.3), value: cam.machine.id)
         }
+        .onChange(of: cam.machine.id) { _, _ in finderUp = false }
         .confirmationDialog("Delete this video?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { cam.deleteLastScene() }
             Button("Cancel", role: .cancel) {}
@@ -58,6 +68,17 @@ struct CamcorderView: View {
             if let c = cam.lastScene?.clip {
                 Text(c.recordedAt.formatted(date: .abbreviated, time: .shortened) + " \u{00B7} " + c.duration.counterText)
             }
+        }
+    }
+}
+
+extension CamcorderView {
+    func setFinder(_ up: Bool) {
+        guard !up || cam.cameraAccess != .denied else { return }
+        if UIAccessibility.isReduceMotionEnabled {
+            finderUp = up
+        } else {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.88)) { finderUp = up }
         }
     }
 }

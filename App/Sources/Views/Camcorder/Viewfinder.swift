@@ -9,20 +9,30 @@ struct ViewfinderScreen: UIViewRepresentable {
     func makeUIView(context: Context) -> MetalLayerView {
         let v = MetalLayerView()
         v.metalLayer.device = renderer?.device
-        renderer?.layer = v.metalLayer
+        // The picture goes to whichever viewfinder came on screen last.
+        v.onWindow = { [weak renderer] layer, onScreen in
+            if onScreen { renderer?.claim(layer) } else { renderer?.release(layer) }
+        }
         return v
     }
 
-    func updateUIView(_ v: MetalLayerView, context: Context) {
-        if let renderer, renderer.layer !== v.metalLayer {
-            v.metalLayer.device = renderer.device
-            renderer.layer = v.metalLayer
-        }
+    func updateUIView(_ v: MetalLayerView, context: Context) {}
+
+    static func dismantleUIView(_ v: MetalLayerView, coordinator: ()) {
+        v.onWindow?(v.metalLayer, false)
+        v.onWindow = nil
     }
 }
 
 final class MetalLayerView: UIView {
     let metalLayer = CAMetalLayer()
+    /// Told when the view joins (true) or leaves (false) a window.
+    var onWindow: ((CAMetalLayer, Bool) -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        onWindow?(metalLayer, window != nil)
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)

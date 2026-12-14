@@ -240,3 +240,72 @@ struct Nameplate: View {
         .accessibilityLabel("\(m.name), \(m.year)")
     }
 }
+
+/// The drawn machine's screen brought up close: the picture as big as the view allows,
+/// with W, T and START/STOP under your thumb. Tap the picture to put it back.
+struct FullFinder: View {
+    @Environment(Camcorder.self) var cam
+    let close: () -> Void
+    let showMenu: () -> Void
+    let askDelete: () -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let landscape = geo.size.width > geo.size.height
+            let keysSpan: CGFloat = 96
+            let availW = max(geo.size.width - (landscape ? keysSpan : 0) - 16, 1)
+            let availH = max(geo.size.height - (landscape ? 0 : keysSpan) - 16, 1)
+            let w = min(availW, availH * 4 / 3), h = w * 3 / 4
+            let eyepiece = cam.machine.screen != .lcd
+            let keys = Group {
+                ControlKey(control: .zoomOut, showMenu: showMenu, askDelete: askDelete) { down in
+                    DrawnKey(control: .zoomOut, down: down, light: cam.machine.isLight)
+                }
+                .frame(width: 56, height: 44)
+                ControlKey(control: .zoomIn, showMenu: showMenu, askDelete: askDelete) { down in
+                    DrawnKey(control: .zoomIn, down: down, light: cam.machine.isLight)
+                }
+                .frame(width: 56, height: 44)
+                ControlKey(control: .record, showMenu: showMenu, askDelete: askDelete) { down in
+                    DrawnKey(control: .record, down: down, light: cam.machine.isLight)
+                }
+                .frame(width: 78, height: 58)
+            }
+            ZStack {
+                Color.black.opacity(0.94)
+                ZStack {
+                    ViewfinderScreen(renderer: cam.renderer)
+                    ViewfinderOSD(width: w)
+                    if eyepiece {
+                        // looking through the eyepiece's optics: the picture falls off at the rim
+                        RadialGradient(colors: [.clear, .clear, .black.opacity(0.7)],
+                                       center: .center, startRadius: 0, endRadius: w * 0.66)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(width: w, height: h)
+                .clipShape(RoundedRectangle(cornerRadius: eyepiece ? w * 0.08 : 6, style: .continuous))
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Viewfinder")
+                .accessibilityHint("Puts the camcorder back")
+                .accessibilityAction(named: "Put back", close)
+                .frame(width: landscape ? geo.size.width - keysSpan : geo.size.width,
+                       height: landscape ? geo.size.height : geo.size.height - keysSpan)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                Group {
+                    if landscape {
+                        VStack(spacing: 16) { keys }
+                            .frame(width: keysSpan)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    } else {
+                        HStack(spacing: 16) { keys }
+                            .frame(height: keysSpan)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
+                }
+            }
+        }
+    }
+}

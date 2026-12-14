@@ -90,7 +90,11 @@ final class LookRenderer {
     private let start = CACurrentMediaTime()
 
     private let layerLock = NSLock()
-    private weak var displayLayer: CAMetalLayer?
+    private struct WeakLayer { weak var layer: CAMetalLayer? }
+    /// Every viewfinder currently on screen, newest last. The newest one shows the picture;
+    /// when it goes, the one before it takes over, so a view on its way out never leaves
+    /// the picture with nowhere to go.
+    private var screens: [WeakLayer] = []
 
     /// A Metal texture that views a CVPixelBuffer; the CVMetalTexture must outlive GPU use.
     struct Frame {
@@ -125,10 +129,25 @@ final class LookRenderer {
         textureCache = cache
     }
 
-    /// The viewfinder's layer. Set on the main thread, drawn into on the video queue.
+    /// The viewfinder's layer, drawn into on the video queue.
     var layer: CAMetalLayer? {
-        get { layerLock.lock(); defer { layerLock.unlock() }; return displayLayer }
-        set { layerLock.lock(); displayLayer = newValue; layerLock.unlock() }
+        layerLock.lock(); defer { layerLock.unlock() }
+        return screens.last(where: { $0.layer != nil })?.layer
+    }
+
+    /// A viewfinder came on screen: it shows the picture from now on.
+    func claim(_ l: CAMetalLayer) {
+        layerLock.lock()
+        screens.removeAll { $0.layer == nil || $0.layer === l }
+        screens.append(WeakLayer(layer: l))
+        layerLock.unlock()
+    }
+
+    /// A viewfinder left the screen.
+    func release(_ l: CAMetalLayer) {
+        layerLock.lock()
+        screens.removeAll { $0.layer == nil || $0.layer === l }
+        layerLock.unlock()
     }
 
     /// Runs one camera frame through the look. Call on the camera's video queue.
