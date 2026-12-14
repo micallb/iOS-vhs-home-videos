@@ -94,7 +94,9 @@ EJECT, ▶, battery and jack symbols).
 >   area where they sit with **one flat #FF00FF panel**, keeping the body around it. It must
 >   sit **below the screen** and be clearly separate from it. On camcorders make it a wide
 >   strip, about 4 to 5 times wider than tall, where the button row is. On pocket cameras
->   make it the rounded area that holds the button cluster.
+>   make it the rounded area that holds the button cluster. **Make the panel big: at least
+>   half the machine's width.** These keys get pressed with a thumb on a phone, so scale the
+>   button area up if the real one is small, the way a product close-up would.
 > * The whole machine is in frame, filling about 90% of it. Real materials, not CGI:
 >   textured ABS plastic, rubber grip, satin paint, real screws, slightly raised printed
 >   legends, a speck of dust. Soft studio light from the upper left. No hands, no strap
