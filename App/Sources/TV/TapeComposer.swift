@@ -1,0 +1,39 @@
+import AVFoundation
+import Foundation
+
+/// A whole tape as one timeline: its clips back to back.
+enum TapeComposer {
+    struct Built {
+        let composition: AVMutableComposition
+        let duration: Double
+    }
+
+    static func build(_ tape: Tape, library: TapeLibrary, only clipID: UUID? = nil) async -> Built? {
+        let comp = AVMutableComposition()
+        guard let video = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else { return nil }
+        let audio = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+        var cursor = CMTime.zero
+        for clip in tape.clips where clipID == nil || clip.id == clipID {
+            let url = library.url(of: clip, on: tape)
+            guard FileManager.default.fileExists(atPath: url.path) else { continue }
+            let asset = AVURLAsset(url: url)
+            guard let duration = try? await asset.load(.duration), duration.isNumeric,
+                  CMTimeGetSeconds(duration) > 0.05 else { continue }
+            guard let v = (try? await asset.loadTracks(withMediaType: .video))?.first else { continue }
+            let range = CMTimeRange(start: .zero, duration: duration)
+            do {
+                try video.insertTimeRange(range, of: v, at: cursor)
+            } catch {
+                continue
+            }
+            if let audio, let a = (try? await asset.loadTracks(withMediaType: .audio))?.first {
+                try? audio.insertTimeRange(range, of: a, at: cursor)
+            }
+            cursor = CMTimeAdd(cursor, duration)
+        }
+        let total = CMTimeGetSeconds(cursor)
+        guard total.isFinite, total > 0 else { return nil }
+        if let audio, audio.segments.isEmpty { comp.removeTrack(audio) }
+        return Built(composition: comp, duration: total)
+    }
+}

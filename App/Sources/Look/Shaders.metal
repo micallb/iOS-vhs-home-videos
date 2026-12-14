@@ -205,3 +205,81 @@ fragment float4 display_fragment(VOut in [[stage_in]], texture2d<float> img [[te
     constexpr sampler s(filter::linear, address::clamp_to_edge);
     return float4(img.sample(s, in.uv).rgb, 1.0);
 }
+
+// MARK: - The CRT television
+
+// Keep in step with CRTUniforms in CRTRenderer.swift (all floats, same order).
+struct CRTUniforms {
+    float width; float height; float time; float power;
+    float search; float hasFrame; float pad1; float pad2;
+};
+
+static float roundBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+fragment float4 crt_fragment(VOut in [[stage_in]],
+                             texture2d<float> img [[texture(0)]],
+                             constant CRTUniforms& u [[buffer(0)]]) {
+    constexpr sampler s(filter::linear, address::clamp_to_edge);
+    float2 c = in.uv - 0.5;
+    // the curved face of the tube
+    float r2 = dot(c, c);
+    float2 cu = c * (1.0 + 0.10 * r2 + 0.05 * r2 * r2);
+
+    // power: the picture opens from a bright line (and closes back to a dot)
+    float p = clamp(u.power, 0.0, 1.0);
+    float sy = max(smoothstep(0.18, 0.85, p), 0.004);
+    float sx = max(smoothstep(0.0, 0.22, p), 0.004);
+    float2 uv = cu / float2(sx, sy) + 0.5;
+    float boost = 1.0 + (1.0 - smoothstep(0.35, 1.0, p)) * 3.0;
+
+    float3 col = float3(0.0);
+    bool inside = uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0;
+    if (inside && p > 0.001) {
+        float t = u.time;
+        float2 suv = uv;
+        // searching: the picture jitters and noise bars roll through it
+        float bar = 0.0;
+        if (u.search > 0.0) {
+            suv.x += (fract(sin(floor(uv.y * 240.0) * 12.9898 + t * 60.0) * 43758.5453) - 0.5) * 0.006 * u.search;
+            for (int k = 0; k < 2; k++) {
+                float cy = fract(t * 0.45 + float(k) * 0.5);
+                float d = abs(uv.y - cy);
+                bar = max(bar, 1.0 - smoothstep(0.0, 0.05, d));
+            }
+            bar *= u.search;
+        }
+        if (u.hasFrame > 0.5) {
+            float2 px = 1.0 / max(float2(u.width, u.height), float2(1.0));
+            float3 base = img.sample(s, suv).rgb;
+            float3 glow = (img.sample(s, suv + float2(px.x * 3.0, 0.0)).rgb +
+                           img.sample(s, suv - float2(px.x * 3.0, 0.0)).rgb +
+                           img.sample(s, suv + float2(0.0, px.y * 3.0)).rgb +
+                           img.sample(s, suv - float2(0.0, px.y * 3.0)).rgb) * 0.25;
+            col = base + glow * 0.22;
+        } else {
+            // the deck's blue screen
+            col = float3(0.06, 0.12, 0.78);
+        }
+        if (bar > 0.0) {
+            float n = fract(sin(dot(floor(uv * float2(320.0, 240.0)) + t * 37.0, float2(12.9898, 78.233))) * 43758.5453);
+            col = mix(col, float3(n), bar * 0.85);
+        }
+        // scanlines and the aperture grille
+        float scan = 0.70 + 0.30 * pow(sin(uv.y * 240.0 * 3.14159), 2.0);
+        col *= scan;
+        float m = fmod(floor(in.pos.x), 3.0);
+        float3 mask = float3(m < 0.5 ? 1.0 : 0.82, (m > 0.5 && m < 1.5) ? 1.0 : 0.82, m > 1.5 ? 1.0 : 0.82);
+        col *= mask * 1.12;
+        col *= boost;
+    }
+    // the tube's rounded edge and darker corners
+    float edge = roundBox(cu, float2(0.5, 0.5), 0.08);
+    col *= 1.0 - smoothstep(-0.03, 0.0, edge);
+    col *= 1.0 - 0.45 * smoothstep(0.12, 0.5, r2 * 2.0);
+    // the glass is never quite black
+    col += float3(0.025, 0.028, 0.03) * (1.0 - smoothstep(-0.01, 0.0, edge));
+    return float4(clamp(col, 0.0, 1.0), 1.0);
+}
