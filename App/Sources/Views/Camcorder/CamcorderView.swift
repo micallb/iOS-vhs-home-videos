@@ -17,21 +17,30 @@ struct CamcorderView: View {
             Group {
                 if !landscape, let photos = MachinePhotos.load(cam.machine),
                    photos.keysUsable(in: size, controls: cam.machine.controls.count) {
-                    MachineFace(photos: photos, showMenu: showMenu, askDelete: { confirmDelete = true })
-                        .id(cam.machine.id)
-                        .transition(.opacity)
+                    VStack(spacing: 6) {
+                        if size.height > size.width * 1.75 {
+                            Nameplate(onBody: false).padding(.top, 4)
+                        }
+                        MachineFace(photos: photos, showMenu: showMenu, askDelete: { confirmDelete = true })
+                    }
+                    .id(cam.machine.id)
+                    .transition(.opacity)
                 } else {
                     Group {
                         if landscape {
                             let panelW = min(size.width * 0.70, (size.height - pad * 2) * 4 / 3 + 24)
                             HStack(spacing: pad) {
                                 MachineScreen().frame(width: max(panelW, 1))
-                                ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
+                                VStack(spacing: 8) {
+                                    ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
+                                    Nameplate()
+                                }
                             }
                         } else {
                             VStack(spacing: pad) {
                                 MachineScreen()
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
+                                Nameplate()
                             }
                         }
                     }

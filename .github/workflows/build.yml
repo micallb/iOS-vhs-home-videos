@@ -21,7 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  VERSION: "0.2.0"
+  # Every build gets its own version (0.2.<build>), so SideStore always sees it as an update.
+  # Bump the series for milestones.
+  VERSION: "0.2.${{ github.run_number }}"
 
 jobs:
   build:

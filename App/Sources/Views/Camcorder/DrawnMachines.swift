@@ -212,3 +212,31 @@ struct BodyStripe: View {
         .accessibilityHidden(true)
     }
 }
+
+/// The model name moulded into the body: which machine this is, and its year.
+struct Nameplate: View {
+    @Environment(Camcorder.self) var cam
+    /// On the body itself (printed in the body's ink) or on the table above a photo.
+    var onBody = true
+
+    var body: some View {
+        let m = cam.machine
+        let ink: Color = onBody && m.isLight ? .black.opacity(0.55) : .white.opacity(onBody ? 0.6 : 0.75)
+        VStack(spacing: 3) {
+            Text("HOMEGRAIN  " + m.name.uppercased())
+                .font(.system(size: 13, weight: .heavy, design: .default).width(.expanded))
+                .tracking(2.5)
+            Text(m.format.legend + "  \u{00B7}  " + String(m.year))
+                .font(.system(size: 9, weight: .bold).width(.expanded))
+                .tracking(2)
+                .opacity(0.7)
+        }
+        .foregroundStyle(ink)
+        .shadow(color: onBody && m.isLight ? .white.opacity(0.6) : .black.opacity(0.7), radius: 0, y: onBody ? 1 : 1.5)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
+        .animation(.easeInOut(duration: 0.25), value: m.id)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(m.name), \(m.year)")
+    }
+}
