@@ -4,5 +4,4 @@ dist/
 App/Info.plist
 .DS_Store
 __pycache__/
-skin-src/
 Widgets/Info.plist

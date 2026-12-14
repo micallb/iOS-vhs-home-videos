@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @Environment(\.dismiss) var dismiss
@@ -13,6 +14,9 @@ struct SettingsView: View {
                     Picker("Layout", selection: $s.layoutMode) {
                         ForEach(LayoutMode.allCases) { Text($0.name).tag($0) }
                     }
+                }
+                Section("App icon") {
+                    AppIconPicker()
                 }
                 Section("Feel") {
                     Toggle("Haptics", isOn: $s.haptics)
@@ -41,5 +45,77 @@ struct SettingsView: View {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
         let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
         return "\(v) (\(b))"
+    }
+}
+
+/// The Home Screen icons Homegrain ships with. Each name is an app icon set in the asset
+/// catalog (AppIcon-<Name>); Settings shows Skin/icon_<name>.png as its preview.
+enum AppIconChoice: String, CaseIterable, Identifiable {
+    case classic = "Classic", hi8 = "Hi8", silver = "Silver", pocket = "Pocket", tape = "Tape"
+    var id: String { rawValue }
+    /// nil is the primary icon.
+    var iconName: String? { self == .classic ? nil : "AppIcon-\(rawValue)" }
+    var preview: UIImage? { Skin.thumbnail("icon_\(rawValue.lowercased())") }
+
+    @MainActor static var current: AppIconChoice {
+        let name = UIApplication.shared.alternateIconName
+        return allCases.first { $0.iconName == name } ?? .classic
+    }
+}
+
+private struct AppIconPicker: View {
+    @State private var chosen: AppIconChoice = .classic
+    @State private var failed = false
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(AppIconChoice.allCases) { icon in
+                    Button { choose(icon) } label: {
+                        VStack(spacing: 6) {
+                            Group {
+                                if let img = icon.preview {
+                                    Image(uiImage: img).resizable()
+                                } else {
+                                    Color.gray.opacity(0.3)
+                                }
+                            }
+                            .frame(width: 62, height: 62)
+                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(chosen == icon ? Color.accentColor : .white.opacity(0.12), lineWidth: chosen == icon ? 3 : 0.5))
+                            .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
+                            Text(icon.rawValue)
+                                .font(.caption2.weight(chosen == icon ? .bold : .regular))
+                                .foregroundStyle(chosen == icon ? .primary : .secondary)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(icon.rawValue) icon")
+                    .accessibilityAddTraits(chosen == icon ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 6)
+        }
+        .onAppear { chosen = .current }
+        .alert("Couldn't change the icon", isPresented: $failed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("iOS didn't allow it just now. Try again in a moment.")
+        }
+    }
+
+    private func choose(_ icon: AppIconChoice) {
+        guard icon != chosen, UIApplication.shared.supportsAlternateIcons else { return }
+        let previous = chosen
+        chosen = icon
+        UIApplication.shared.setAlternateIconName(icon.iconName) { error in
+            if error != nil {
+                DispatchQueue.main.async {
+                    chosen = previous
+                    failed = true
+                }
+            }
+        }
     }
 }

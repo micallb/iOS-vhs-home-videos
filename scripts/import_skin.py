@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Turn the ChatGPT-generated images into app-ready skin files.
+
+    python3 scripts/import_skin.py path/to/assets.zip   (or a folder)
+
+* Files are matched by name (see ASSETS.md), e.g. shell_vhsc_0.png, body_hi8.png.
+* Pure magenta (#FF00FF) backgrounds are keyed out to transparency with soft,
+  de-spilled edges, then the object is cropped and resized to the exact proportions
+  the app draws it at, so imperfect AI framing still lines up.
+* Output goes to App/Resources/Skin/ (JPG for opaque surfaces, PNG with alpha otherwise).
+"""
+import io
+import os
+import re
+import sys
+import zipfile
+
+import numpy as np
+from PIL import Image, ImageFilter
+
+ROOT = os.path.join(os.path.dirname(__file__), "..")
+OUT = os.path.join(ROOT, "App", "Resources", "Skin")
+
+# name -> (size, mode)   mode: opaque | cutout
+# Cassette sizes keep each format's real proportions (see CassetteStyle.aspect).
+SPECS = {
+    r"backdrop": ((1200, 1800), "opaque"),
+    r"body_(charcoal|vhsc|hi8|minidv|pocket)": ((1000, 1500), "opaque"),
+    r"shell_vhsc_[0-3]": ((920, 590), "cutout"),
+    r"shell_hi8_[0-3]": ((950, 625), "cutout"),
+    r"shell_minidv_[0-3]": ((660, 480), "cutout"),
+    r"shelf_back": ((1200, 1800), "opaque"),
+    r"shelf_plank": ((1600, 120), "opaque"),
+    r"tv_body": ((1200, 1000), "opaque"),
+    r"deck_face": ((1600, 500), "opaque"),
+}
+
+ICON_SETS = os.path.join(ROOT, "App", "Resources", "Assets.xcassets")
+
+
+def key_magenta(img):
+    """RGBA with magenta removed; edge pixels get partial alpha and spill removed."""
+    a = np.asarray(img.convert("RGB")).astype(np.float32) / 255
+    r, g, b = a[..., 0], a[..., 1], a[..., 2]
+    m = np.clip((np.minimum(r, b) - g - 0.25) / 0.35, 0, 1)
+    alpha = 1 - m
+    spill = np.clip(np.minimum(r, b) - g, 0, 1) * (1 - alpha * 0.6)
+    out = np.dstack([np.clip(r - spill * 0.8, 0, 1), g, np.clip(b - spill * 0.8, 0, 1), alpha])
+    rgba = Image.fromarray((out * 255).astype(np.uint8), "RGBA")
+    rgba.putalpha(rgba.getchannel("A").filter(ImageFilter.MinFilter(3)))
+    return rgba
+
+
+def crop_to_content(rgba):
+    bbox = rgba.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()
+    return rgba.crop(bbox) if bbox else rgba
+
+
+def cover(img, size):
+    img = img.convert("RGB")
+    sw, sh = img.size
+    k = max(size[0] / sw, size[1] / sh)
+    img = img.resize((max(1, round(sw * k)), max(1, round(sh * k))), Image.LANCZOS)
+    x, y = (img.width - size[0]) // 2, (img.height - size[1]) // 2
+    return img.crop((x, y, x + size[0], y + size[1]))
+
+
+def iter_inputs(src):
+    if os.path.isdir(src):
+        for dp, _, fs in os.walk(src):
+            for f in fs:
+                with open(os.path.join(dp, f), "rb") as fh:
+                    yield f, fh.read()
+    else:
+        with zipfile.ZipFile(src) as z:
+            for n in z.namelist():
+                if not n.endswith("/") and "__MACOSX" not in n:
+                    yield os.path.basename(n), z.read(n)
+
+
+def save_icon(stem, data):
+    icon = Image.open(io.BytesIO(data)).convert("RGB").resize((1024, 1024), Image.LANCZOS)
+    if stem == "app_icon":
+        icon.save(os.path.join(ICON_SETS, "AppIcon.appiconset", "icon-1024.png"))
+        icon.resize((512, 512), Image.LANCZOS).save(os.path.join(ROOT, "docs", "icon.png"))
+        icon.resize((240, 240), Image.LANCZOS).save(os.path.join(OUT, "icon_classic.png"))
+        return True
+    name = stem[len("app_icon_"):]
+    d = os.path.join(ICON_SETS, f"AppIcon-{name.capitalize()}.appiconset")
+    if not os.path.isdir(d):
+        return False
+    icon.save(os.path.join(d, "icon-1024.png"))
+    icon.resize((240, 240), Image.LANCZOS).save(os.path.join(OUT, f"icon_{name}.png"))
+    return True
+
+
+def main(src):
+    os.makedirs(OUT, exist_ok=True)
+    done, skipped = [], []
+    for name, data in iter_inputs(src):
+        stem, ext = os.path.splitext(name.lower())
+        if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+            continue
+        stem = stem.replace("-", "_").replace(" ", "_")
+        if stem == "app_icon" or stem.startswith("app_icon_"):
+            (done if save_icon(stem, data) else skipped).append(stem)
+            continue
+        match = next((spec for pat, spec in SPECS.items() if re.fullmatch(pat, stem)), None)
+        if not match:
+            skipped.append(name)
+            continue
+        size, mode = match
+        for old in (".png", ".jpg", ".webp"):
+            p = os.path.join(OUT, stem + old)
+            if os.path.exists(p):
+                os.remove(p)
+        img = Image.open(io.BytesIO(data))
+        if mode == "opaque":
+            cover(img, size).save(os.path.join(OUT, stem + ".jpg"), quality=86, optimize=True, progressive=True)
+        else:
+            crop_to_content(key_magenta(img)).resize(size, Image.LANCZOS).save(os.path.join(OUT, stem + ".png"), optimize=True)
+        done.append(stem)
+    print("imported:", ", ".join(sorted(done)) or "nothing")
+    if skipped:
+        print("ignored (name not recognised):", ", ".join(skipped))
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    main(sys.argv[1])

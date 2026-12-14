@@ -9,8 +9,8 @@ struct ShelfView: View {
     @Environment(AppSettings.self) var settings
     /// Called after a tape has gone into the camcorder (the cover screen closes the shelf).
     var onInserted: () -> Void = {}
-    var onPlay: (Tape) -> Void = { _ in }
     @State private var selected: UUID?
+    @State private var playing: PlayRequest?
 
     private var rows: [TapeFormat] {
         var r: [TapeFormat] = [.vhsc, .hi8, .minidv]
@@ -37,13 +37,16 @@ struct ShelfView: View {
                 TapeDetail(tape: tape, close: close, inserted: {
                     close()
                     onInserted()
-                }, play: { onPlay(tape) })
+                }, play: { clip in playing = PlayRequest(tape: tape, clip: clip) }, canPlay: !cam.recording && !cam.finishing)
                 .padding(18)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
                 .id(id)
             }
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.85), value: selected)
+        .fullScreenCover(item: $playing) { r in
+            TVView(tape: r.tape, startClip: r.clip)
+        }
     }
 
     private func pick(_ t: Tape) {
@@ -65,6 +68,13 @@ struct ShelfView: View {
             selected = t.id
         }
     }
+}
+
+/// A tape to put on, optionally cued to one scene.
+struct PlayRequest: Identifiable {
+    let id = UUID()
+    let tape: Tape
+    let clip: UUID?
 }
 
 /// One plank: blank packs first, then the tapes, newest nearest.
@@ -170,17 +180,21 @@ struct TapeDetail: View {
     let tape: Tape
     let close: () -> Void
     let inserted: () -> Void
-    let play: () -> Void
+    let play: (UUID?) -> Void
     var canPlay = false
     @State private var label = ""
     @State private var confirmErase = false
+    @State private var saving = false
+    @State private var saved = false
+    @State private var problem: String?
+    @State private var scene: Clip?
 
     var body: some View {
         let inCamcorder = library.loadedID == tape.id
         VStack(spacing: 16) {
             CassetteFace(tape: tape, label: $label)
                 .frame(maxWidth: tape.format == .minidv || tape.format == .pocket ? 260 : 380)
-            IndexCard(tape: tape)
+            IndexCard(tape: tape) { clip in scene = clip }
                 .frame(maxWidth: 380, maxHeight: 200)
             HStack(spacing: 14) {
                 RubberKey(legend: inCamcorder ? "EJECT" : "INSERT", lit: inCamcorder) {
@@ -196,8 +210,15 @@ struct TapeDetail: View {
                 if !tape.clips.isEmpty, canPlay {
                     RubberKey(legend: "PLAY", lit: nil) {
                         click()
-                        play()
+                        play(nil)
                     }
+                }
+                if !tape.clips.isEmpty {
+                    RubberKey(legend: "SAVE", lit: saving || saved) {
+                        click()
+                        save(nil)
+                    }
+                    .disabled(saving)
                 }
                 RubberKey(legend: "ERASE", lit: nil) {
                     click()
@@ -212,6 +233,16 @@ struct TapeDetail: View {
             t.label = String(v.prefix(60))
             library.update(t)
         }
+        .confirmationDialog(sceneTitle, isPresented: Binding(get: { scene != nil }, set: { if !$0 { scene = nil } }),
+                            titleVisibility: .visible, presenting: scene) { clip in
+            if canPlay {
+                Button("Play from this scene") { play(clip.id) }
+            }
+            Button("Save this scene to Photos") { save(clip.id) }
+        }
+        .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
         .confirmationDialog("Erase this tape?", isPresented: $confirmErase, titleVisibility: .visible) {
             Button("Erase tape", role: .destructive) {
                 library.delete(tape.id)
@@ -219,6 +250,31 @@ struct TapeDetail: View {
             }
         } message: {
             Text("Everything recorded on it is gone for good.")
+        }
+    }
+
+    private var sceneTitle: String {
+        guard let scene, let i = tape.clips.firstIndex(where: { $0.id == scene.id }) else { return "Scene" }
+        return "Scene \(i + 1)"
+    }
+
+    private func save(_ clip: UUID?) {
+        guard !saving else { return }
+        saving = true
+        saved = false
+        let t = tape
+        Task {
+            let outcome = await PhotosExport.save(tape: t, clip: clip, library: library)
+            saving = false
+            switch outcome {
+            case .saved:
+                saved = true
+                if settings.haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+            case .denied:
+                problem = "Homegrain isn't allowed to add to your photo library. You can allow it in Settings › Privacy › Photos."
+            case .failed:
+                problem = "That couldn't be saved to Photos. Try again."
+            }
         }
     }
 
@@ -230,6 +286,7 @@ struct TapeDetail: View {
 /// The case's index card: when each scene was shot and how long it runs, written in by hand.
 struct IndexCard: View {
     let tape: Tape
+    var pick: (Clip) -> Void = { _ in }
 
     var body: some View {
         let f = DateFormatter()
@@ -249,6 +306,9 @@ struct IndexCard: View {
                             Spacer()
                             Handwriting(text: clip.duration.counterText, size: 14)
                         }
+                        .contentShape(Rectangle())
+                        .onTapGesture { pick(clip) }
+                        .accessibilityAddTraits(.isButton)
                         Rectangle().fill(Color(red: 0.4, green: 0.5, blue: 0.7).opacity(0.22)).frame(height: 0.6)
                     }
                 }

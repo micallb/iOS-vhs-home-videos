@@ -34,23 +34,33 @@ struct CamcorderView: View {
     }
 }
 
-/// Moulded charcoal plastic with a soft sheen that follows the tilt.
+/// The machine's moulded body: each format's camcorder has its own finish.
 struct BodyShell: View {
     @Environment(MotionLight.self) var light
+    @Environment(Camcorder.self) var cam
+
+    private var tones: (top: Color, mid: Color, bottom: Color, gloss: Double) {
+        switch cam.format {
+        case .vhsc: return (Color(white: 0.22), Color(white: 0.13), Color(white: 0.09), 0.10)
+        case .hi8: return (Color(red: 0.17, green: 0.16, blue: 0.15), Color(red: 0.10, green: 0.095, blue: 0.09), Color(white: 0.06), 0.09)
+        case .minidv: return (Color(red: 0.46, green: 0.47, blue: 0.49), Color(red: 0.33, green: 0.34, blue: 0.36), Color(red: 0.22, green: 0.23, blue: 0.25), 0.16)
+        case .pocket: return (Color(white: 0.16), Color(white: 0.07), Color(white: 0.03), 0.22)
+        }
+    }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 30, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: cam.format == .pocket ? 40 : 30, style: .continuous)
+        let t = tones
         shape
-            .fill(LinearGradient(colors: [Color(white: 0.22), Color(white: 0.13), Color(white: 0.09)],
-                                 startPoint: .top, endPoint: .bottom))
+            .fill(LinearGradient(colors: [t.top, t.mid, t.bottom], startPoint: .top, endPoint: .bottom))
             .overlay {
-                if let skin = Skin.image("body_charcoal") {
+                if let skin = Skin.image("body_\(cam.format.rawValue)") ?? Skin.image("body_charcoal") {
                     Image(uiImage: skin).resizable().scaledToFill().clipShape(shape)
                 }
             }
-            .grain(0.14)
+            .grain(cam.format == .pocket ? 0.05 : 0.14)
             .overlay(
-                shape.fill(RadialGradient(colors: [.white.opacity(0.10), .clear],
+                shape.fill(RadialGradient(colors: [.white.opacity(t.gloss), .clear],
                                           center: UnitPoint(x: 0.3 + light.tilt.x * 0.3, y: 0.05 + light.tilt.y * 0.2),
                                           startRadius: 0, endRadius: 420))
             )
@@ -58,6 +68,7 @@ struct BodyShell: View {
                                                        startPoint: .top, endPoint: .bottom), lineWidth: 1.5))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.65), radius: 20, y: 12)
+            .animation(.easeInOut(duration: 0.3), value: cam.format)
     }
 }
 

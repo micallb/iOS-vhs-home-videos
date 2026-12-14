@@ -125,9 +125,11 @@ struct CassetteFace: View {
                                           startPoint: .top, endPoint: .bottom))
                     .grain(0.14)
                 if let skin = Skin.image(Self.skinName(tape)) {
+                    // A photographed shell has its own windows; only the label is ours.
                     Image(uiImage: skin).resizable().clipShape(shape)
+                } else {
+                    windows(w: w, h: h)
                 }
-                windows(w: w, h: h)
                 labelArea(w: w, h: h)
                 // moulded sheen
                 LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.2)], startPoint: .top, endPoint: .bottom)
