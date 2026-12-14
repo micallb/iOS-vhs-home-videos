@@ -151,3 +151,22 @@ private struct ShelfPeek: View {
         .ignoresSafeArea(edges: .bottom)
     }
 }
+
+/// What everything sits on. One surface across the whole window, so the opened Duo
+/// reads as one table with no seam at the hinge.
+struct Backdrop: View {
+    var body: some View {
+        Color(white: 0.06)
+            .overlay {
+                if let skin = Skin.image("backdrop") {
+                    Image(uiImage: skin).resizable().scaledToFill()
+                } else {
+                    RadialGradient(colors: [Color(white: 0.16), Color(white: 0.04)],
+                                   center: .init(x: 0.3, y: 0.2), startRadius: 0, endRadius: 900)
+                        .grain(0.08)
+                }
+            }
+            .clipped()
+            .ignoresSafeArea()
+    }
+}
