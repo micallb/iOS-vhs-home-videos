@@ -248,39 +248,3 @@ final class StillLook: @unchecked Sendable {
 private final class PixelBox: @unchecked Sendable {
     var value: CVPixelBuffer?
 }
-
-/// One still from a clip's original, shown with a look as it's being chosen.
-final class LookPreview: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "homegrain.preview")
-    private var source: CGImage?
-    private let lock = NSLock()
-    private var latest = 0
-
-    private func isLatest(_ n: Int) -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        return n == latest
-    }
-
-    /// Reads a frame a moment into the original.
-    func load(_ original: URL) async -> UIImage? {
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: original))
-        gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 1280, height: 1280)
-        var still = try? await gen.image(at: CMTime(value: 1, timescale: 1)).image
-        if still == nil { still = try? await gen.image(at: .zero).image }
-        guard let cg = still else { return nil }
-        queue.sync { source = cg }
-        return UIImage(cgImage: cg)
-    }
-
-    /// The still with this look; the newest request wins.
-    func render(_ look: ClipLook, date: Date, _ done: @escaping (UIImage?) -> Void) {
-        lock.lock(); latest += 1; let mine = latest; lock.unlock()
-        queue.async { [self] in
-            guard isLatest(mine), let source else { return }
-            let img = StillLook.shared.render(source, look: look, date: date)
-            guard isLatest(mine) else { return }
-            DispatchQueue.main.async { done(img) }
-        }
-    }
-}

@@ -39,49 +39,44 @@ struct LookSliders: View {
 }
 
 /// Changes the look of clips already shot: another format, the sliders, or the original
-/// as the camera saw it. Nothing is re-made: the look goes on as the clip plays.
+/// as the camera saw it. The clip plays at the top the whole time with the look on, picture
+/// and sound, while the settings scroll underneath. Nothing is re-made: the look goes on as
+/// the clip plays.
 struct LookEditor: View {
     @Environment(\.dismiss) var dismiss
     @Environment(TapeLibrary.self) var library
+    @Environment(Camcorder.self) var cam
     let clips: [Clip]
     @State private var look = ClipLook()
-    @State private var still: UIImage?
-    @State private var shown: UIImage?
-    @State private var preview = LookPreview()
+    @State private var player = LookPlayer()
     @State private var ready = false
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    ZStack {
-                        Color.black
-                        if let img = look.format == nil ? still : (shown ?? still) {
-                            Image(uiImage: img).resizable().scaledToFit()
-                        } else {
-                            ProgressView()
-                        }
-                    }
-                    .aspectRatio(4 / 3, contentMode: .fit)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .listRowInsets(EdgeInsets())
-                }
-                Section {
-                    Picker("Look", selection: $look.format) {
-                        Text("Original").tag(TapeFormat?.none)
-                        ForEach(TapeFormat.allCases) { f in
-                            Text(f.legend).tag(TapeFormat?.some(f))
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                    .listRowBackground(Color.clear)
-                }
-                if look.format != nil {
+            VStack(spacing: 0) {
+                LookPlayerView(player: player)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                Form {
                     Section {
-                        LookSliders(tweaks: $look.tweaks)
+                        Picker("Look", selection: $look.format) {
+                            Text("Original").tag(TapeFormat?.none)
+                            ForEach(TapeFormat.allCases) { f in
+                                Text(f.legend).tag(TapeFormat?.some(f))
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .listRowBackground(Color.clear)
+                    }
+                    if look.format != nil {
+                        Section {
+                            LookSliders(tweaks: $look.tweaks)
+                        }
                     }
                 }
             }
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(clips.count == 1 ? "Look" : "Look for \(clips.count) videos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -101,40 +96,59 @@ struct LookEditor: View {
         .task {
             guard let first = clips.first else { return }
             look = first.currentLook
+            player.look = look
             ready = true
-            if let url = library.originalURL(of: first) {
-                still = await preview.load(url)
-                redraw()
-            }
+            // The camera rests while the clip plays, as it does for the TV.
+            cam.sleep()
+            await player.load(first, url: library.url(of: first))
         }
-        .onChange(of: look) { _, _ in redraw() }
-    }
-
-    private func redraw() {
-        guard still != nil, look.format != nil, let date = clips.first?.recordedAt else { return }
-        preview.render(look, date: date) { img in
-            if let img { shown = img }
+        .onChange(of: look) { _, v in player.look = v }
+        .onDisappear {
+            player.stop()
+            cam.wake()
         }
     }
 }
 
-/// The look new videos get on the machine in your hand, seen live as you change it.
+/// The look new videos get on the machine in your hand: a row in the menu that opens it.
 struct LiveLookSection: View {
     @Environment(Camcorder.self) var cam
 
     var body: some View {
-        @Bindable var c = cam
         Section {
-            ViewfinderScreen(renderer: cam.renderer)
-                .aspectRatio(4 / 3, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .listRowInsets(EdgeInsets())
-            LookSliders(tweaks: $c.tweaks, showStamp: false)
-            Toggle("Date in the corner", isOn: $c.dateStamp)
-        } header: {
-            Text("\(cam.format.legend) look on new videos")
+            NavigationLink {
+                LiveLookPage()
+            } label: {
+                LabeledContent("\(cam.format.legend) look", value: cam.tweaks == LookTweaks() ? "As the machine had it" : "Adjusted")
+            }
         } footer: {
             Text("Videos are kept as the camera's original, at full quality. The look goes on as they play, can be changed any time, and is only baked in when you save a video out with it.")
         }
+    }
+}
+
+/// The live picture pinned at the top, the look's settings scrolling under it.
+struct LiveLookPage: View {
+    @Environment(Camcorder.self) var cam
+
+    var body: some View {
+        @Bindable var c = cam
+        VStack(spacing: 0) {
+            ViewfinderScreen(renderer: cam.renderer)
+                .aspectRatio(4 / 3, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
+            Form {
+                Section {
+                    LookSliders(tweaks: $c.tweaks, showStamp: false)
+                    Toggle("Date in the corner", isOn: $c.dateStamp)
+                }
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground))
+        .navigationTitle("\(cam.format.legend) look")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
