@@ -58,7 +58,8 @@ struct Machine: Identifiable, Equatable {
     let year: Int
     let format: TapeFormat
     let screen: ScreenKind
-    /// The keys on its key strip, left to right, as the strip photo has them.
+    /// The keys on its key panel in reading order (top row first, left to right),
+    /// as the keys photo has them.
     let controls: [Control]
     /// Drawn body, top to bottom, used until its photograph exists.
     let bodyTop: Color
@@ -104,13 +105,13 @@ struct Machine: Identifiable, Equatable {
                 bodyTop: Color(white: 0.16), bodyBottom: Color(white: 0.05)),
         // Pocket cameras
         Machine(id: "ultra07", name: "Pocket", year: 2007, format: .pocket, screen: .lcd,
-                controls: [.play, .zoomOut, .record, .zoomIn, .trash, .menu],
+                controls: [.zoomIn, .play, .record, .trash, .zoomOut, .menu],
                 bodyTop: Color(white: 0.96), bodyBottom: Color(white: 0.80), gloss: 0.25),
         Machine(id: "mino08", name: "Pocket Slim", year: 2008, format: .pocket, screen: .lcd,
-                controls: [.play, .zoomOut, .record, .zoomIn, .trash, .menu],
+                controls: [.zoomIn, .play, .record, .trash, .zoomOut, .menu],
                 bodyTop: Color(white: 0.18), bodyBottom: Color(white: 0.04), gloss: 0.28),
         Machine(id: "zi09", name: "Pocket Z", year: 2009, format: .pocket, screen: .lcd,
-                controls: [.play, .zoomOut, .record, .zoomIn, .trash, .menu],
+                controls: [.zoomIn, .play, .record, .trash, .zoomOut, .menu],
                 bodyTop: Color(red: 0.62, green: 0.10, blue: 0.14), bodyBottom: Color(red: 0.36, green: 0.04, blue: 0.07), gloss: 0.22),
     ]
 

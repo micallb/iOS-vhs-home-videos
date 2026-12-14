@@ -110,12 +110,13 @@ def process_face(img, longest=1800):
     holes = [c for c in comps if not c["touches"] and c["area"] > W * H * 0.003]
     for c in holes:
         c["aspect"] = c["w"] / max(c["h"], 1)
-    slots = [c for c in holes if c["aspect"] > 2.2]
-    keys = max(slots, key=lambda c: c["area"]) if slots else None
-    screens = [c for c in holes if c is not keys and 0.45 < c["aspect"] < 2.4]
-    if not screens:
+    # The two biggest openings: the upper one is the screen, the lower one the key panel.
+    big = sorted(holes, key=lambda c: -c["area"])[:2]
+    if not big:
         raise ValueError("no screen found: paint the LCD or eyepiece glass magenta (#FF00FF)")
-    screen = max(screens, key=lambda c: c["area"])
+    big.sort(key=lambda c: c["y"] + c["h"] / 2)
+    screen = big[0]
+    keys = big[1] if len(big) > 1 else None
 
     # Anything else that came out see-through (specks, a strap loop) is filled dark.
     px = np.asarray(rgba).copy()
@@ -137,8 +138,8 @@ def process_face(img, longest=1800):
 
 
 def process_keys(img, count, longest=1600):
-    """The machine's keys side by side on magenta, with magenta gaps between them.
-    Returns the strip and each key's rectangle, left to right."""
+    """The machine's keys on magenta, laid out as they sit on the machine, with magenta gaps
+    between them. Returns the image and each key's rectangle in reading order."""
     from scipy import ndimage
     rgba = _fit_long(crop_to_content(key_magenta(img)), longest)
     a = np.asarray(rgba.getchannel("A"))
@@ -146,10 +147,21 @@ def process_keys(img, count, longest=1600):
     comps, _ = _components(solid)
     comps = sorted(comps, key=lambda c: -c["area"])
     if comps:
-        comps = [c for c in comps if c["area"] > comps[0]["area"] * 0.06]
+        comps = [c for c in comps if c["area"] > comps[0]["area"] * 0.02]
     if len(comps) != count:
         raise ValueError(f"found {len(comps)} keys, expected {count} separate keys")
-    comps.sort(key=lambda c: c["x"])
+    # Reading order: rows top to bottom (keys whose centres are within half a key height
+    # share a row), then left to right.
+    comps.sort(key=lambda c: c["y"] + c["h"] / 2)
+    half = sorted(c["h"] for c in comps)[len(comps) // 2] / 2
+    rows, row = [], []
+    for c in comps:
+        if row and (c["y"] + c["h"] / 2) - (row[0]["y"] + row[0]["h"] / 2) > half:
+            rows.append(row)
+            row = []
+        row.append(c)
+    rows.append(row)
+    comps = [c for r in rows for c in sorted(r, key=lambda c: c["x"])]
     W, H = rgba.size
     rects = [[round(c["x"] / W, 5), round(c["y"] / H, 5), round(c["w"] / W, 5), round(c["h"] / H, 5)] for c in comps]
     return rgba, {"size": [W, H], "keys": rects}

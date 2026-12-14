@@ -90,10 +90,13 @@ struct MachineFace: View {
                     .resizable()
                     .frame(width: box.width, height: box.height)
                     .overlay(
-                        LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.12)],
-                                       startPoint: UnitPoint(x: 0.2 + light.tilt.x * 0.3, y: 0),
-                                       endPoint: UnitPoint(x: 0.8, y: 1 + light.tilt.y * 0.3))
+                        // The studio light shifts as the phone tilts; only on the body, not through its holes.
+                        Rectangle()
+                            .fill(LinearGradient(colors: [.white.opacity(0.06), .clear, .black.opacity(0.12)],
+                                                 startPoint: UnitPoint(x: 0.2 + light.tilt.x * 0.3, y: 0),
+                                                 endPoint: UnitPoint(x: 0.8, y: 1 + light.tilt.y * 0.3)))
                             .blendMode(.overlay)
+                            .mask(Image(uiImage: photos.face).resizable())
                     )
                     .shadow(color: .black.opacity(0.6), radius: 18, y: 10)
                     .offset(x: box.minX, y: box.minY)
