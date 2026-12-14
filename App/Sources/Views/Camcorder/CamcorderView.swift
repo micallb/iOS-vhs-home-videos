@@ -62,6 +62,27 @@ struct BodyShell: View {
         return (m.bodyTop, Self.mix(m.bodyTop, m.bodyBottom), m.bodyBottom, m.gloss)
     }
 
+    /// The machine's own material photo, or else whichever body photo is closest to its
+    /// colour (a silver Hi8 machine borrows the silver MiniDV finish); none if nothing is close.
+    static func material(for m: Machine) -> UIImage? {
+        if let own = Skin.image("body_\(m.id)") { return own }
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(mix(m.bodyTop, m.bodyBottom)).getRed(&r, green: &g, blue: &b, alpha: &a)
+        // Piano-black pocket-camera plastic only suits pocket cameras.
+        let names = m.format == .pocket ? ["body_pocket"]
+            : ["body_\(m.format.rawValue)", "body_charcoal", "body_vhsc", "body_hi8", "body_minidv"]
+        var best: (name: String, d: CGFloat)?
+        for n in names {
+            guard let c = Skin.average(n) else { continue }
+            let d = max(abs(c.r - r), abs(c.g - g), abs(c.b - b))
+            guard d.isFinite else { continue }
+            if let cur = best, d >= cur.d - 0.02 { continue }
+            best = (n, d)
+        }
+        guard let best, best.d < 0.16 else { return nil }
+        return Skin.image(best.name)
+    }
+
     private static func mix(_ a: Color, _ b: Color) -> Color {
         var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
         var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
@@ -76,7 +97,7 @@ struct BodyShell: View {
         shape
             .fill(LinearGradient(colors: [t.top, t.mid, t.bottom], startPoint: .top, endPoint: .bottom))
             .overlay {
-                if let skin = Skin.image("body_\(cam.machine.id)") ?? Skin.image("body_\(cam.format.rawValue)") ?? Skin.image("body_charcoal") {
+                if let skin = Self.material(for: cam.machine) {
                     Image(uiImage: skin).resizable().scaledToFill().clipShape(shape)
                 }
             }

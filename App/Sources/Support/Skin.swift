@@ -62,6 +62,29 @@ enum Skin {
 
     static func has(_ name: String) -> Bool { image(name) != nil }
 
+    private static var averages: [String: (r: CGFloat, g: CGFloat, b: CGFloat)] = [:]
+
+    /// The overall colour of a photo (nil if it isn't there).
+    static func average(_ name: String) -> (r: CGFloat, g: CGFloat, b: CGFloat)? {
+        lock.lock()
+        if let a = averages[name] { lock.unlock(); return a }
+        lock.unlock()
+        guard let cg = thumbnail(name, maxPixels: 64)?.cgImage else { return nil }
+        var px = [UInt8](repeating: 0, count: 4)
+        let space = CGColorSpaceCreateDeviceRGB()
+        let drawn: Bool = px.withUnsafeMutableBytes { raw in
+            guard let ctx = CGContext(data: raw.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.interpolationQuality = .medium
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn else { return nil }
+        let a = (r: CGFloat(px[0]) / 255, g: CGFloat(px[1]) / 255, b: CGFloat(px[2]) / 255)
+        lock.lock(); averages[name] = a; lock.unlock()
+        return a
+    }
+
     /// A layout file written next to an image by scripts/import_skin.py.
     static func decode<T: Decodable>(_ type: T.Type, _ name: String) -> T? {
         guard let url = Bundle.main.url(forResource: name, withExtension: "json", subdirectory: "Skin"),
