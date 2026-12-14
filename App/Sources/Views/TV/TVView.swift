@@ -209,10 +209,14 @@ private struct DeckFront: View {
     let act: (DeckKey.Kind) -> Void
 
     var body: some View {
-        if let photos = MachinePhotos.load(id: "deck", keys: DeckKey.Kind.allCases.count) {
-            PhotoDeck(photos: photos, tv: tv, mode: modeText, latched: latched, act: act)
-        } else {
-            drawn
+        GeometryReader { geo in
+            // A photographed deck whose keys come out too small to press is left drawn.
+            if let photos = MachinePhotos.load(id: "deck", keys: DeckKey.Kind.allCases.count),
+               photos.keysUsable(in: geo.size, controls: DeckKey.Kind.allCases.count) {
+                PhotoDeck(photos: photos, tv: tv, mode: modeText, latched: latched, act: act)
+            } else {
+                drawn
+            }
         }
     }
 

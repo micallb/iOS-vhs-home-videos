@@ -154,7 +154,7 @@ Same system as the camcorders: a face with magenta holes, and its keys on their 
 |---|---|
 | `face_tv.png` | The whole TV, front on. **Screen glass = magenta** (the app plays the tape behind it). **Power button = a small magenta patch** below the screen. Landscape 1536×1024. |
 | `keys_tv.png` | Just that TV's power button, on magenta. Landscape 1536×1024. |
-| `face_deck.png` | The whole VCR front, straight on. **Display window = magenta** (upper right; the app lights PLAY and the counter in it). **Transport key row = one wide magenta strip** below it. Leave the cassette flap as it is. Landscape 1536×1024. |
+| `face_deck.png` | The whole VCR front, straight on. **Display window = magenta** (upper right; the app lights PLAY and the counter in it). **Transport key row = one wide magenta strip** below it, **at least 60% of the deck's width**, so the keys are big enough to press on a phone. Leave the cassette flap as it is. Landscape 1536×1024. |
 | `keys_deck.png` | That VCR's six transport keys in one row, left to right: **REW ◀◀, PLAY ▶, PAUSE ❚❚, FF ▶▶, STOP ■, EJECT ▲**, magenta gaps between. Landscape 1536×1024. |
 
 > Museum-quality studio product photograph of a mint **[late-1980s 20-inch CRT colour
@@ -170,9 +170,9 @@ Same system as the camcorders: a face with magenta holes, and its keys on their 
 
 | File | What |
 |---|---|
-| `spine_vhsc_0.png` … `_3` | One VHS-C cassette in its clear case, seen **spine-on**, standing upright (tall and narrow, about 1 : 3.5), with **the spine label area magenta** (the app writes the label there). Shells 0–3 match the cassette shells: black, smoke grey, white, translucent blue. |
-| `spine_hi8_0.png` … `_3` | The same for an 8 mm / Hi8 cassette case (about 1 : 4). |
-| `spine_minidv_0.png` … `_3` | The same for a MiniDV case (about 1 : 3.8). |
+| `spine_vhsc_0.png` … `_3` | One VHS-C cassette in its clear case, seen **spine-on**, standing upright (tall and narrow, about 1 : 3.5), with **the spine label area magenta** (the app writes the label there). Shells 0–3 match the cassette shells: black, graphite grey, smoky translucent grey, off-white. |
+| `spine_hi8_0.png` … `_3` | The same for an 8 mm / Hi8 cassette case (about 1 : 4). Shells: black, charcoal, metallic silver-grey, champagne gold. |
+| `spine_minidv_0.png` … `_3` | The same for a MiniDV case (about 1 : 3.8). Shells: silver, translucent deep blue, black, glossy white. |
 | `pack_vhsc.png`, `pack_hi8.png`, `pack_minidv.png` | A shrink-wrapped retail **3-pack of blank tapes**, front on, period packaging design, with **the tape-length number area painted magenta** (the app prints 30/60/90 there). Portrait. |
 
 > Studio product photograph, perfectly straight on, of [the object]. Real plastic, real
