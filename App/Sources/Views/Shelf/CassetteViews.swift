@@ -35,6 +35,24 @@ struct CassetteSpine: View {
         let s = Self.size(tape.format)
         if tape.format == .pocket {
             MemoryCard(tape: tape).frame(width: s.width, height: s.height)
+        } else if let photo = HoledPhoto.load("spine_\(tape.format.rawValue)_\(tape.shell)") {
+            // The photographed case: our label paper and handwriting show through its label window.
+            let r = photo.hole(in: CGRect(origin: .zero, size: s))
+            ZStack(alignment: .topLeading) {
+                ZStack {
+                    CassetteStyle.labelPaper(tape.format).grain(0.08, blend: .multiply)
+                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.55, 14))
+                        .lineLimit(1)
+                        .frame(width: r.height * 0.92)
+                        .rotationEffect(.degrees(-90))
+                }
+                .frame(width: r.width, height: r.height)
+                .clipped()
+                .offset(x: r.minX, y: r.minY)
+                Image(uiImage: photo.image).resizable().frame(width: s.width, height: s.height)
+            }
+            .frame(width: s.width, height: s.height)
+            .shadow(color: .black.opacity(0.5), radius: 1.5, x: 1, y: 1)
         } else {
             let shape = RoundedRectangle(cornerRadius: 2.5, style: .continuous)
             ZStack {
@@ -239,8 +257,42 @@ struct BlankPack: View {
 
     var body: some View {
         let s = CassetteSpine.size(format)
+        let size = CGSize(width: s.width * 3 + 2, height: s.height)
+        if let photo = HoledPhoto.load("pack_\(format.rawValue)") {
+            // The photographed pack, its length printed in the band left for it.
+            let r = photo.hole(in: CGRect(origin: .zero, size: size))
+            let band = photo.panelColor
+            ZStack(alignment: .topLeading) {
+                ZStack {
+                    band
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text("\(minutes)")
+                            .font(.system(size: r.height * 0.72, weight: .black).width(.compressed))
+                        Text(format == .pocket ? "GB" : "MIN")
+                            .font(.system(size: r.height * 0.26, weight: .heavy).width(.condensed))
+                    }
+                    .foregroundStyle(photo.isDark ? Color.white.opacity(0.92) : Color.black.opacity(0.82))
+                    .minimumScaleFactor(0.4)
+                    .lineLimit(1)
+                }
+                .frame(width: r.width, height: r.height)
+                .clipped()
+                .offset(x: r.minX, y: r.minY)
+                Image(uiImage: photo.image).resizable().frame(width: size.width, height: size.height)
+            }
+            .frame(width: size.width, height: size.height)
+            .shadow(color: .black.opacity(0.5), radius: 1.5, x: 1, y: 1)
+            .accessibilityElement()
+            .accessibilityLabel("Pack of blank \(minutes) minute tapes")
+            .accessibilityAddTraits(.isButton)
+        } else {
+            drawn(s)
+        }
+    }
+
+    private func drawn(_ s: CGSize) -> some View {
         let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
-        ZStack {
+        return ZStack {
             HStack(spacing: 1) {
                 ForEach(0..<3, id: \.self) { i in
                     Rectangle().fill(CassetteStyle.shells(format)[i % CassetteStyle.shells(format).count])
@@ -268,5 +320,37 @@ struct BlankPack: View {
         .accessibilityElement()
         .accessibilityLabel("Pack of blank \(minutes) minute tapes")
         .accessibilityAddTraits(.isButton)
+    }
+}
+
+/// A photographed cut-out with one window the app fills (a spine's label, a pack's band),
+/// measured by scripts/import_skin.py.
+struct HoledPhoto {
+    private struct Layout: Decodable {
+        let size: [Double]
+        let hole: [Double]
+        let panel: [Int]?
+    }
+
+    let image: UIImage
+    private let layout: Layout
+
+    static func load(_ name: String) -> HoledPhoto? {
+        guard let img = Skin.image(name), let l = Skin.decode(Layout.self, name), l.hole.count == 4 else { return nil }
+        return HoledPhoto(image: img, layout: l)
+    }
+
+    func hole(in box: CGRect) -> CGRect {
+        CGRect(fractions: layout.hole, in: box) ?? box.insetBy(dx: box.width * 0.2, dy: box.height * 0.2)
+    }
+
+    var panelColor: Color {
+        guard let p = layout.panel, p.count == 3 else { return Color(white: 0.15) }
+        return Color(red: Double(p[0]) / 255, green: Double(p[1]) / 255, blue: Double(p[2]) / 255)
+    }
+
+    var isDark: Bool {
+        guard let p = layout.panel, p.count == 3 else { return true }
+        return Double(p[0]) * 0.299 + Double(p[1]) * 0.587 + Double(p[2]) * 0.114 < 140
     }
 }

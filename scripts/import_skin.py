@@ -38,6 +38,14 @@ SPECS = {
     r"shelf_plank": ((1600, 120), "opaque"),
     r"tv_body": ((1200, 1000), "opaque"),
     r"deck_face": ((1600, 500), "opaque"),
+    # Cut out, with one magenta hole the app fills: the spine's label, the pack's length band.
+    # Sizes keep the proportions the shelf draws them at (CassetteSpine.size, BlankPack).
+    r"spine_vhsc_[0-3]": ((240, 833), "holed"),
+    r"spine_hi8_[0-3]": ((220, 897), "holed"),
+    r"spine_minidv_[0-3]": ((200, 764), "holed"),
+    r"pack_vhsc": ((704, 800), "holed"),
+    r"pack_hi8": ((604, 800), "holed"),
+    r"pack_minidv": ((648, 800), "holed"),
 }
 
 # How many keys each machine's strip has, left to right (Machine.controls in the app).
@@ -46,6 +54,8 @@ MACHINE_KEYS = {
     "passport89": 6, "bigview92": 7, "vision99": 8,
     "vx95": 7, "upright99": 7, "indie02": 7,
     "ultra07": 6, "mino08": 6, "zi09": 6,
+    # The television (its power key) and the video deck (REW, PLAY, PAUSE, FF, STOP, EJECT).
+    "tv": 1, "deck": 6,
 }
 
 ICON_SETS = os.path.join(ROOT, "App", "Resources", "Assets.xcassets")
@@ -107,7 +117,7 @@ def process_face(img, longest=1800):
     a = np.asarray(rgba.getchannel("A"))
     W, H = rgba.size
     comps, lab = _components(a < 128)
-    holes = [c for c in comps if not c["touches"] and c["area"] > W * H * 0.003]
+    holes = [c for c in comps if not c["touches"] and c["area"] > W * H * 0.0008]
     for c in holes:
         c["aspect"] = c["w"] / max(c["h"], 1)
     # The two biggest openings: the upper one is the screen, the lower one the key panel.
@@ -140,6 +150,32 @@ def process_face(img, longest=1800):
         ring &= px[..., 3] > 250
         if ring.any():
             layout["panel"] = [int(v) for v in np.median(px[ring][:, :3], axis=0)]
+    return rgba, layout
+
+
+def ring_colour(px, lab, hole_id):
+    """Median colour of the surface just around a hole."""
+    from scipy import ndimage
+    m = lab == hole_id
+    ring = ndimage.binary_dilation(m, iterations=14) & ~ndimage.binary_dilation(m, iterations=4) & (px[..., 3] > 250)
+    return [int(v) for v in np.median(px[ring][:, :3], axis=0)] if ring.any() else None
+
+
+def process_holed(img, size):
+    """A cut-out object resized to `size`, with its biggest enclosed magenta hole measured.
+    Returns (rgba, layout)."""
+    rgba = crop_to_content(key_magenta(img)).resize(size, Image.LANCZOS)
+    a = np.asarray(rgba.getchannel("A"))
+    W, H = rgba.size
+    comps, lab = _components(a < 128)
+    holes = [c for c in comps if not c["touches"] and c["area"] > W * H * 0.004]
+    if not holes:
+        raise ValueError("no magenta area found inside the object")
+    h = max(holes, key=lambda c: c["area"])
+    layout = {"size": [W, H], "hole": [round(h["x"] / W, 5), round(h["y"] / H, 5), round(h["w"] / W, 5), round(h["h"] / H, 5)]}
+    c = ring_colour(np.asarray(rgba), lab, h["id"])
+    if c:
+        layout["panel"] = c
     return rgba, layout
 
 
@@ -250,6 +286,20 @@ def main(src):
             if os.path.exists(p):
                 os.remove(p)
         img = Image.open(io.BytesIO(data))
+        if mode == "holed":
+            try:
+                out, layout = process_holed(img, size)
+            except ValueError as e:
+                failed.append(f"{stem}: {e}")
+                continue
+            for old_ext in (".png", ".jpg", ".webp", ".json"):
+                if os.path.exists(os.path.join(OUT, stem + old_ext)):
+                    os.remove(os.path.join(OUT, stem + old_ext))
+            out.save(os.path.join(OUT, stem + ".webp"), quality=88, method=6)
+            with open(os.path.join(OUT, stem + ".json"), "w") as fh:
+                json.dump(layout, fh)
+            done.append(stem)
+            continue
         if mode == "opaque":
             cover(img, size).save(os.path.join(OUT, stem + ".jpg"), quality=86, optimize=True, progressive=True)
         else:

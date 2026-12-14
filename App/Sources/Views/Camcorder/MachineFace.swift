@@ -48,17 +48,34 @@ struct MachinePhotos {
     let strip: UIImage?
     let stripLayout: KeyStripLayout?
 
-    static func load(_ m: Machine) -> MachinePhotos? {
-        guard let face = Skin.image("face_\(m.id)"),
-              let layout = Skin.decode(FaceLayout.self, "face_\(m.id)"),
+    /// Which object these are (a machine id, "tv" or "deck").
+    let id: String
+
+    static func load(_ m: Machine) -> MachinePhotos? { load(id: m.id, keys: m.controls.count) }
+
+    /// `face_<id>` and, if it has exactly `keys` keys, `keys_<id>`.
+    static func load(id: String, keys: Int) -> MachinePhotos? {
+        guard let face = Skin.image("face_\(id)"),
+              let layout = Skin.decode(FaceLayout.self, "face_\(id)"),
               layout.screen.count == 4 else { return nil }
         var strip: UIImage?, stripLayout: KeyStripLayout?
-        if let img = Skin.image("keys_\(m.id)"), let l = Skin.decode(KeyStripLayout.self, "keys_\(m.id)"),
-           l.keys.count == m.controls.count, l.keys.allSatisfy({ $0.count == 4 }) {
+        if let img = Skin.image("keys_\(id)"), let l = Skin.decode(KeyStripLayout.self, "keys_\(id)"),
+           l.keys.count == keys, l.keys.allSatisfy({ $0.count == 4 }) {
             strip = img
             stripLayout = l
         }
-        return MachinePhotos(face: face, layout: layout, strip: strip, stripLayout: stripLayout)
+        return MachinePhotos(face: face, layout: layout, strip: strip, stripLayout: stripLayout, id: id)
+    }
+
+    /// Where each key of the strip lands once the strip is fitted into the face's key panel.
+    func keyRects(in box: CGRect) -> [CGRect]? {
+        guard let slot = CGRect(fractions: layout.keys, in: box), let l = stripLayout,
+              l.size.count == 2, l.size[0] > 0, l.size[1] > 0 else { return nil }
+        let sa = CGFloat(l.size[0] / l.size[1])
+        let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
+        let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
+        let rects = l.keys.compactMap { CGRect(fractions: $0, in: strip) }
+        return rects.count == l.keys.count ? rects : nil
     }
 
     /// Where the face sits when fitted into `size`.
@@ -90,9 +107,9 @@ struct MachinePhotos {
     private static let crops = NSCache<NSString, UIImage>()
 
     /// One key cut out of the strip photo.
-    func key(_ i: Int, machine: Machine) -> UIImage? {
+    func key(_ i: Int) -> UIImage? {
         guard let strip, let l = stripLayout, i >= 0, i < l.keys.count, let cg = strip.cgImage else { return nil }
-        let name = "\(machine.id).\(i)" as NSString
+        let name = "\(id).\(i)" as NSString
         if let img = Self.crops.object(forKey: name) { return img }
         let w = CGFloat(cg.width), h = CGFloat(cg.height)
         guard let r = CGRect(fractions: l.keys[i], in: CGRect(x: 0, y: 0, width: w, height: h))?.integral,
@@ -173,7 +190,7 @@ struct MachineFace: View {
             let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
             let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
             ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
-                if let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i, machine: cam.machine) {
+                if let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i) {
                     // Small keys still get a finger-sized place to press.
                     let tw = max(r.width, 30), th = max(r.height, 36)
                     ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
@@ -327,5 +344,51 @@ struct ControlKey<Content: View>: View {
             if cam.lastScene != nil { askDelete() } else { cam.flash("NO VIDEOS") }
         case .zoomIn, .zoomOut: break
         }
+    }
+}
+
+/// A key cut from a photographed key strip, placed where it sits on its photographed face.
+/// It presses, and stays down while `latched`; small keys still get a finger-sized target.
+struct PhotoKeyButton: View {
+    let image: UIImage
+    let rect: CGRect
+    var latched = false
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        let tw = max(rect.width, 30), th = max(rect.height, 36)
+        Button(action: action) {
+            Image(uiImage: image)
+                .resizable()
+                .frame(width: max(rect.width, 1), height: max(rect.height, 1))
+                .brightness(latched ? -0.07 : 0)
+                .offset(y: latched ? 1.5 : 0)
+                .shadow(color: .black.opacity(latched ? 0.2 : 0.5), radius: latched ? 1 : 2.5, y: latched ? 0.5 : 2)
+                .frame(width: tw, height: th)
+                .contentShape(Rectangle())
+                .animation(.easeOut(duration: 0.1), value: latched)
+        }
+        .buttonStyle(KeyPress())
+        .frame(width: tw, height: th)
+        .offset(x: rect.midX - tw / 2, y: rect.midY - th / 2)
+        .accessibilityLabel(label)
+        .accessibilityAddTraits(latched ? .isSelected : [])
+    }
+}
+
+/// The recess behind a photographed key panel, in the moulding's own colour.
+struct PanelRecess: View {
+    let rect: CGRect
+    let color: Color
+
+    var body: some View {
+        Rectangle()
+            .fill(color)
+            .overlay(LinearGradient(colors: [.black.opacity(0.45), .clear, .white.opacity(0.06)],
+                                    startPoint: .top, endPoint: .bottom))
+            .frame(width: rect.width + 8, height: rect.height + 8)
+            .offset(x: rect.minX - 4, y: rect.minY - 4)
+            .allowsHitTesting(false)
     }
 }

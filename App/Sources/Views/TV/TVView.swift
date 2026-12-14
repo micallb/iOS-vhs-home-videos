@@ -89,6 +89,14 @@ private struct TVSet: View {
     @State private var blink = true
 
     var body: some View {
+        if let photos = MachinePhotos.load(id: "tv", keys: 1) {
+            PhotoTV(photos: photos, tv: tv, osd: osd, closePower: closePower)
+        } else {
+            drawn
+        }
+    }
+
+    private var drawn: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             let screenW = w * 0.80, screenH = screenW * 0.75
@@ -201,6 +209,14 @@ private struct DeckFront: View {
     let act: (DeckKey.Kind) -> Void
 
     var body: some View {
+        if let photos = MachinePhotos.load(id: "deck", keys: DeckKey.Kind.allCases.count) {
+            PhotoDeck(photos: photos, tv: tv, mode: modeText, latched: latched, act: act)
+        } else {
+            drawn
+        }
+    }
+
+    private var drawn: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
             let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -272,7 +288,7 @@ private struct DeckFront: View {
         }
     }
 
-    private func latched(_ k: DeckKey.Kind) -> Bool {
+    func latched(_ k: DeckKey.Kind) -> Bool {
         switch k {
         case .play: return tv.mode == .play
         case .pause: return tv.mode == .pause
@@ -301,7 +317,9 @@ struct DeckKey: View {
         }
     }
 
-    private var name: String {
+    private var name: String { Self.spokenName(kind) }
+
+    static func spokenName(_ kind: Kind) -> String {
         switch kind {
         case .rewind: return "Rewind"
         case .play: return "Play"
@@ -331,5 +349,119 @@ struct DeckKey: View {
         .buttonStyle(KeyPress())
         .accessibilityLabel(name)
         .accessibilityAddTraits(latched ? .isSelected : [])
+    }
+}
+
+/// The photographed television: the tube glowing behind its glass, its own power key.
+private struct PhotoTV: View {
+    let photos: MachinePhotos
+    let tv: TVPlayer
+    let osd: String?
+    let closePower: () -> Void
+    @Environment(MotionLight.self) var light
+
+    var body: some View {
+        GeometryReader { geo in
+            let box = photos.box(in: geo.size)
+            ZStack(alignment: .topLeading) {
+                if let r = CGRect(fractions: photos.layout.screen, in: box) {
+                    let fw = max(r.width, r.height * 4 / 3), fh = fw * 3 / 4
+                    ZStack {
+                        Color.black
+                        TubeScreen(tv: tv).frame(width: fw, height: fh)
+                        if let osd {
+                            PixelText(osd, dot: max(1.5, r.width / 170))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .padding(r.width * 0.08)
+                        }
+                        RadialGradient(colors: [.white.opacity(0.10), .clear],
+                                       center: UnitPoint(x: 0.25 + light.tilt.x * 0.2, y: 0.15 + light.tilt.y * 0.15),
+                                       startRadius: 0, endRadius: r.width * 0.6)
+                    }
+                    .frame(width: r.width, height: r.height)
+                    .clipped()
+                    .offset(x: r.minX, y: r.minY)
+                    .allowsHitTesting(false)
+                }
+                if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    PanelRecess(rect: slot, color: photos.layout.panelColor)
+                }
+                Image(uiImage: photos.face)
+                    .resizable()
+                    .frame(width: box.width, height: box.height)
+                    .shadow(color: .black.opacity(0.7), radius: 18, y: 12)
+                    .offset(x: box.minX, y: box.minY)
+                    .allowsHitTesting(false)
+                if let r = photos.keyRects(in: box)?.first, let img = photos.key(0) {
+                    PhotoKeyButton(image: img, rect: r, latched: !tv.powered, label: "Power", action: closePower)
+                } else if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    Button(action: closePower) {
+                        RoundedRectangle(cornerRadius: 4)
+                            .fill(LinearGradient(colors: [Color(white: 0.35), Color(white: 0.18)], startPoint: .top, endPoint: .bottom))
+                    }
+                    .buttonStyle(KeyPress())
+                    .frame(width: slot.width, height: slot.height)
+                    .offset(x: slot.minX, y: slot.minY)
+                    .accessibilityLabel("Power")
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
+    }
+}
+
+/// The photographed video deck: its display window lit, its own transport keys.
+private struct PhotoDeck: View {
+    let photos: MachinePhotos
+    let tv: TVPlayer
+    let mode: String
+    let latched: (DeckKey.Kind) -> Bool
+    let act: (DeckKey.Kind) -> Void
+
+    var body: some View {
+        GeometryReader { geo in
+            let box = photos.box(in: geo.size)
+            let kinds = DeckKey.Kind.allCases
+            ZStack(alignment: .topLeading) {
+                if let r = CGRect(fractions: photos.layout.screen, in: box) {
+                    // the fluorescent display behind its smoked window
+                    let glow = Color(red: 0.45, green: 1, blue: 0.9)
+                    HStack(spacing: r.height * 0.3) {
+                        PixelText(mode, dot: max(1, r.height * 0.07), color: glow, shadow: false)
+                        PixelText(tv.position.counterText, dot: max(1.1, r.height * 0.085), color: glow, shadow: false)
+                    }
+                    .shadow(color: Color(red: 0.3, green: 1, blue: 0.85).opacity(0.8), radius: 3)
+                    .frame(width: r.width, height: r.height)
+                    .background(Color(red: 0.03, green: 0.06, blue: 0.06))
+                    .offset(x: r.minX, y: r.minY)
+                    .allowsHitTesting(false)
+                }
+                if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    PanelRecess(rect: slot, color: photos.layout.panelColor)
+                }
+                Image(uiImage: photos.face)
+                    .resizable()
+                    .frame(width: box.width, height: box.height)
+                    .shadow(color: .black.opacity(0.6), radius: 10, y: 6)
+                    .offset(x: box.minX, y: box.minY)
+                    .allowsHitTesting(false)
+                if let rects = photos.keyRects(in: box), rects.count == kinds.count {
+                    ForEach(Array(kinds.enumerated()), id: \.offset) { i, k in
+                        if let img = photos.key(i) {
+                            PhotoKeyButton(image: img, rect: rects[i], latched: latched(k), label: DeckKey.spokenName(k)) { act(k) }
+                        }
+                    }
+                } else if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    HStack(spacing: slot.width * 0.02) {
+                        ForEach(kinds, id: \.self) { k in
+                            DeckKey(kind: k, latched: latched(k)) { act(k) }
+                        }
+                    }
+                    .frame(width: slot.width, height: slot.height)
+                    .offset(x: slot.minX, y: slot.minY)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+        }
     }
 }
