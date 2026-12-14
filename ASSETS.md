@@ -300,25 +300,44 @@ Wide 1600×500 (or 1536×1024, I'll crop)
 
 ---
 
-## App icon
+## App icons (Settings › App icon)
 
-> A **square 1024×1024 iOS app icon**, opaque, square corners (iOS rounds them), no text,
-> no logos, no brand names, no badges. Real studio product photography of one object,
-> centred, filling about 80% of the frame, lit by one large soft light from the upper left
-> with a soft contact shadow under it. The object must read clearly at 60 pixels: strong
-> silhouette, simple background. Photoreal materials, not a 3D render.
+Twelve Home Screen icons to choose from. Start a **fresh ChatGPT chat** for these (the
+camcorder style lock above is for a different kind of shot), paste the style lock below
+once, then ask for each icon by its line in the table, one image per message.
+
+### Paste this first (icon style lock)
+
+> For every image in this conversation: a **square 1024×1024 iOS app icon**. Fill the
+> whole square edge to edge: opaque, **square corners** (iOS rounds them itself), no
+> border, no frame, no rounded-rectangle tile drawn in. **No text, letters, numbers,
+> logos, brand names or badges anywhere**, not even on the objects: every camcorder and
+> cassette is debadged. One hero subject, big and bold: it fills 70–85% of the square,
+> centred or slightly low, with a strong, simple silhouette that still reads at 60
+> pixels. Real studio product photography, not a 3D render or an illustration: real
+> plastic, rubber, glass and paper with fine wear, one large soft key light from the upper
+> left, a soft rim light from behind, a gentle contact shadow. The background is a single
+> rich colour with a soft radial falloff (lighter behind the subject, darker at the
+> corners), never busy, never a gradient of two different hues. Slight warm film grain.
+> Late-1980s to 2000s home video gear, photographed today with love.
+
+### The icons
 
 | File | Icon |
 |---|---|
-| `app_icon.png` | A compact black 1990 VHS-C palm camcorder seen from its left side, big lens toward the viewer's left, the red REC lamp glowing, on warm dark brown. Debadged. |
+| `app_icon.png` | **Classic.** A compact black 1990 VHS-C palm camcorder in three-quarter view from the front left: the big round lens and its glass catching a soft highlight toward the viewer, the eyepiece tube sticking out at the back, the red REC lamp glowing, the hand strap on the far side. Warm chocolate-brown background. |
+| `app_icon_hi8.png` | **Hi8.** A near-black mid-1990s Hi8 palm camcorder, three-quarter view from the front right, rounder and smaller than the VHS-C, its flip-out LCD screen opened toward the viewer and glowing with a soft warm picture of a sunset beach (no text on the screen). Deep teal background. |
+| `app_icon_silver.png` | **Silver.** A gunmetal-silver early-2000s MiniDV camcorder standing upright, three-quarter view, the lens barrel toward the viewer's left with a small blue-violet reflection in its coating, the tape door seam visible on the side. Deep navy background. |
+| `app_icon_pocket.png` | **Pocket.** A glossy white 2009 pocket video camera standing upright, front on and very slightly turned: a small glowing screen on the upper half, a big round red record button below it with a rocker ring around it, a tiny lens on the top edge. Raspberry-pink background. |
+| `app_icon_shoulder.png` | **Shoulder.** A big 1984 shoulder-mount VHS camcorder in side view facing left, the long lens hood and the eyepiece on its arm, a red and orange stripe along the body, the foam shoulder pad underneath. Mustard-yellow background. |
+| `app_icon_tape.png` | **Tape.** A black VHS-C cassette lying at a slight angle, seen from above at three-quarters, its cream paper label scrawled with a short wavy line in blue felt-tip (a squiggle, no letters), the clear window showing the dark tape on both reels. Walnut-brown background. |
+| `app_icon_adapter.png` | **Adapter.** A black VHS-C cassette half slid into its full-size grey VHS adapter shell, the adapter's lid open, seen from above at three-quarters, the small cassette clearly smaller than the shell. Burnt-orange background. |
+| `app_icon_viewfinder.png` | **Viewfinder.** Looking straight into a camcorder eyepiece: a black rubber eyecup ring filling most of the square, and in the middle a small glowing black-and-white picture of a child on a garden lawn, soft and slightly curved like a tiny tube, with a single red dot glowing in its top-left corner (no letters). Almost-black background. |
+| `app_icon_eyecup.png` | **Eyecup.** A close macro photo of a camcorder's soft black rubber eyecup from the side, the eyepiece tube behind it, a tiny warm glow escaping from inside the cup. Dusty-blue background. |
+| `app_icon_lens.png` | **Lens.** A camcorder lens seen straight on, filling the square: the black barrel ring, the glass with deep purple-green-amber coating reflections and a soft rainbow flare across it, the iris faintly visible inside. Black background. |
+| `app_icon_tv.png` | **TV.** A small 1990s portable CRT television with a curved glass screen, front on, a VHS-C tape on top of it, the screen glowing tracking-error blue with two soft horizontal noise bands rolling through it. Warm-grey background. |
+| `app_icon_night.png` | **Night.** The black 1990s palm camcorder from the Hi8 icon, three-quarter view, but the whole photo in night-vision green phosphor: glowing green highlights, deep green-black shadows, fine green grain, a small infrared lamp beside the lens glowing. Near-black green background. |
 
-### Alternate icons (Settings › App icon)
-
-The app ships with drawn versions; any of them can be replaced the same way:
-
-| File | Icon |
-|---|---|
-| `app_icon_hi8.png` | A near-black 1995 Hi8 palm camcorder from the side, REC lamp lit, on deep teal. Debadged. |
-| `app_icon_silver.png` | A gunmetal-silver 2002 MiniDV camcorder from the side, on deep navy. Debadged. |
-| `app_icon_pocket.png` | A glossy white 2009 pocket video camera standing upright, small screen on top, big red record button, on raspberry pink. Debadged. |
-| `app_icon_tape.png` | A black VHS-C cassette with a cream paper label scrawled in blue felt-tip, on a walnut table. |
+You don't need all twelve; anything you skip keeps its current icon (or isn't offered).
+Any extra icon you'd like works too: name it `app_icon_<oneword>.png` and it becomes a
+choice of its own.

@@ -50,29 +50,48 @@ struct SettingsView: View {
     }
 }
 
-/// The Home Screen icons Homegrain ships with. Each name is an app icon set in the asset
-/// catalog (AppIcon-<Name>); Settings shows Skin/icon_<name>.png as its preview.
-enum AppIconChoice: String, CaseIterable, Identifiable {
-    case classic = "Classic", hi8 = "Hi8", silver = "Silver", pocket = "Pocket", tape = "Tape"
-    var id: String { rawValue }
+/// The Home Screen icons Homegrain ships with: the main one, and every alternate the
+/// build put in Info.plist (scripts/import_skin.py adds them as they arrive). Settings
+/// shows Skin/icon_<name>.png as each one's preview.
+struct AppIconChoice: Identifiable, Hashable {
     /// nil is the primary icon.
-    var iconName: String? { self == .classic ? nil : "AppIcon-\(rawValue)" }
-    var preview: UIImage? { Skin.thumbnail("icon_\(rawValue.lowercased())") }
+    let iconName: String?
+    var id: String { iconName ?? "primary" }
+    /// The part after "AppIcon-", lowercased: "hi8", "tv". "classic" for the primary.
+    var key: String { iconName.map { String($0.dropFirst("AppIcon-".count)).lowercased() } ?? "classic" }
+    var title: String { Self.titles[key] ?? key.capitalized }
+    var preview: UIImage? { Skin.thumbnail("icon_\(key)") }
+
+    private static let titles = ["tv": "TV", "hi8": "Hi8", "minidv": "MiniDV", "nightshot": "NightShot"]
+    /// The order they're shown in; any others follow alphabetically.
+    private static let order = ["classic", "hi8", "silver", "pocket", "shoulder", "tape", "adapter",
+                                "viewfinder", "eyecup", "lens", "tv", "night"]
+
+    static let primary = AppIconChoice(iconName: nil)
+
+    static var all: [AppIconChoice] {
+        let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
+        let alternates = (icons?["CFBundleAlternateIcons"] as? [String: Any])?.keys.map { $0 } ?? []
+        let choices = [primary] + alternates.map { AppIconChoice(iconName: $0) }
+        return choices.sorted { a, b in
+            let ia = order.firstIndex(of: a.key) ?? Int.max, ib = order.firstIndex(of: b.key) ?? Int.max
+            return ia != ib ? ia < ib : a.key < b.key
+        }
+    }
 
     @MainActor static var current: AppIconChoice {
-        let name = UIApplication.shared.alternateIconName
-        return allCases.first { $0.iconName == name } ?? .classic
+        AppIconChoice(iconName: UIApplication.shared.alternateIconName)
     }
 }
 
 private struct AppIconPicker: View {
-    @State private var chosen: AppIconChoice = .classic
+    @State private var chosen: AppIconChoice = .primary
+    private let icons = AppIconChoice.all
     @State private var failed = false
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
-                ForEach(AppIconChoice.allCases) { icon in
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 72), spacing: 12)], spacing: 14) {
+                ForEach(icons) { icon in
                     Button { choose(icon) } label: {
                         VStack(spacing: 6) {
                             Group {
@@ -87,18 +106,17 @@ private struct AppIconPicker: View {
                             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 .strokeBorder(chosen == icon ? Color.accentColor : .white.opacity(0.12), lineWidth: chosen == icon ? 3 : 0.5))
                             .shadow(color: .black.opacity(0.4), radius: 4, y: 2)
-                            Text(icon.rawValue)
+                            Text(icon.title)
                                 .font(.caption2.weight(chosen == icon ? .bold : .regular))
                                 .foregroundStyle(chosen == icon ? .primary : .secondary)
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(icon.rawValue) icon")
+                    .accessibilityLabel("\(icon.title) icon")
                     .accessibilityAddTraits(chosen == icon ? .isSelected : [])
                 }
-            }
-            .padding(.vertical, 6)
         }
+        .padding(.vertical, 6)
         .onAppear { chosen = .current }
         .alert("Couldn't change the icon", isPresented: $failed) {
             Button("OK", role: .cancel) {}

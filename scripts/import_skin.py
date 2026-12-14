@@ -250,12 +250,33 @@ def save_icon(stem, data):
         icon.resize((240, 240), Image.LANCZOS).save(os.path.join(OUT, "icon_classic.png"))
         return True
     name = stem[len("app_icon_"):]
+    if not re.fullmatch(r"[a-z0-9]+", name):
+        return False
     d = os.path.join(ICON_SETS, f"AppIcon-{name.capitalize()}.appiconset")
     if not os.path.isdir(d):
-        return False
+        # A new alternate icon: its own set, and a place in the build's list.
+        os.makedirs(d)
+        with open(os.path.join(d, "Contents.json"), "w") as f:
+            json.dump({"images": [{"filename": "icon-1024.png", "idiom": "universal",
+                                   "platform": "ios", "size": "1024x1024"}],
+                       "info": {"author": "xcode", "version": 1}}, f, indent=2)
     icon.save(os.path.join(d, "icon-1024.png"))
     icon.resize((240, 240), Image.LANCZOS).save(os.path.join(OUT, f"icon_{name}.png"))
+    register_alternate_icons()
     return True
+
+
+def register_alternate_icons():
+    """Lists every AppIcon-* set in project.yml, so each becomes a Home Screen choice."""
+    names = sorted(n[:-len(".appiconset")] for n in os.listdir(ICON_SETS)
+                   if n.startswith("AppIcon-") and n.endswith(".appiconset"))
+    path = os.path.join(ROOT, "project.yml")
+    with open(path) as f:
+        text = f.read()
+    line = 'ASSETCATALOG_COMPILER_ALTERNATE_APP_ICON_NAMES: "' + " ".join(names) + '"'
+    text = re.sub(r'ASSETCATALOG_COMPILER_ALTERNATE_APP_ICON_NAMES: "[^"]*"', line, text)
+    with open(path, "w") as f:
+        f.write(text)
 
 
 def main(src):
