@@ -20,8 +20,12 @@ struct LookInput {
     var monoFinder = false
     /// How strongly the look is laid on.
     var tweaks = LookTweaks()
-    /// The date to burn in; nil is now (re-rendering a clip gives the time it was shot).
+    /// The date to burn in; nil is now (a recorded clip gives the time it was shot).
     var stampDate: Date?
+    /// No look at all: the picture only cropped to 4:3 and sized, for the original.
+    var clean = false
+    /// A single still: nothing carried over from the frame before.
+    var noHistory = false
 }
 
 /// Thread-safe holder for the current LookInput (UI writes, video queue reads).
@@ -180,7 +184,7 @@ final class LookRenderer {
         su.outW = Float(ow); su.outH = Float(oh)
 
         let now = input.stampDate ?? Date().addingTimeInterval(input.clockOffset.isFinite ? input.clockOffset : 0)
-        if input.stampOn, input.tweaks.stamp, let st = stampTexture(format: format, date: now) {
+        if input.stampOn, input.tweaks.stamp, !input.clean, let st = stampTexture(format: format, date: now) {
             let w = Float(st.width) / Float(ow), h = Float(st.height) / Float(oh)
             let mx: Float = format == .pocket ? 0.05 : 0.07, my: Float = format == .pocket ? 0.06 : 0.08
             su.stampW = w; su.stampH = h
@@ -204,10 +208,11 @@ final class LookRenderer {
         frameCount += 1
         if frameCount > 1_000_000 { frameCount = 0 }
         let t = Float(CACurrentMediaTime() - start).truncatingRemainder(dividingBy: 10_000)
-        let prev = previous
-        var tu = TapeUniforms(input.tweaks.apply(format.look), width: ow, height: oh, time: t, frame: frameCount,
+        let prev = input.noHistory ? nil : previous
+        let params = input.clean ? LookParams.clean : input.tweaks.apply(format.look)
+        var tu = TapeUniforms(params, width: ow, height: oh, time: t, frame: frameCount,
                               skew: input.skew, hasPrev: prev != nil,
-                              fade: input.fade, night: input.night)
+                              fade: input.clean ? 0 : input.fade, night: input.night && !input.clean)
         let pass2 = MTLRenderPassDescriptor()
         pass2.colorAttachments[0].texture = out.texture
         pass2.colorAttachments[0].loadAction = .dontCare
@@ -245,7 +250,7 @@ final class LookRenderer {
             finished?(out.pixelBuffer)
         }
         cmd.commit()
-        previous = out
+        previous = input.noHistory ? nil : out
         return true
     }
 

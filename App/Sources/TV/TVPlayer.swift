@@ -29,6 +29,10 @@ final class TVPlayer {
     @ObservationIgnored private var lastTick: CFTimeInterval = 0
     @ObservationIgnored private var offDone: (() -> Void)?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
+    /// Lays each clip's look on its frames as they play.
+    @ObservationIgnored private let looker = LookRenderer()
+    @ObservationIgnored private var segments: [TapeComposer.Segment] = []
+    @ObservationIgnored private var logs: [UUID: TakeLog] = [:]
 
     deinit {
         link?.invalidate()
@@ -43,8 +47,15 @@ final class TVPlayer {
             kCVPixelBufferMetalCompatibilityKey as String: true,
         ])
         item.add(out)
+        var logs: [UUID: TakeLog] = [:]
+        for seg in built.segments {
+            if let o = library.originalURL(of: seg.clip), let log = TakeLog.load(for: o) { logs[seg.clip.id] = log }
+        }
+        let found = logs
         await MainActor.run {
             output = out
+            segments = built.segments
+            self.logs = found
             player.replaceCurrentItem(with: item)
             duration = built.duration
             loaded = true
@@ -194,11 +205,28 @@ final class TVPlayer {
             let itemTime = output.itemTime(forHostTime: now)
             if output.hasNewPixelBuffer(forItemTime: itemTime),
                let pb = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil) {
-                frame = pb
+                show(pb, at: CMTimeGetSeconds(itemTime))
             }
         }
         let showPicture = loaded && mode != .stopped
         crt?.render(frame: showPicture ? frame : nil, power: power, search: search)
+    }
+}
+
+extension TVPlayer {
+    /// A frame off the tape: through its clip's look, unless the look is already in it.
+    fileprivate func show(_ pb: CVPixelBuffer, at t: Double) {
+        guard t.isFinite, let looker,
+              let seg = segments.last(where: { $0.start <= t + 0.001 }) ?? segments.first,
+              seg.clip.original != nil else {
+            frame = pb
+            return
+        }
+        let input = seg.clip.currentLook.input(at: t - seg.start, recordedAt: seg.clip.recordedAt, log: logs[seg.clip.id])
+        let sent = looker.render(pb, input: input) { [weak self] out in
+            DispatchQueue.main.async { self?.frame = out }
+        }
+        if !sent { frame = pb }
     }
 }
 

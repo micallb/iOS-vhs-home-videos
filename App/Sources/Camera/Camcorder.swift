@@ -100,13 +100,12 @@ final class Camcorder {
     @ObservationIgnored private var orientation: UIInterfaceOrientation = .portrait
     @ObservationIgnored private var wired = false
     @ObservationIgnored let library: TapeLibrary
-    @ObservationIgnored let recorder = Recorder()
     @ObservationIgnored let originals = OriginalRecorder()
     @ObservationIgnored let takeLog = TakeLogger()
     @ObservationIgnored let audioFX = CamcorderAudio()
     @ObservationIgnored private let rateLock = NSLock()
     @ObservationIgnored private var micRate: Double = 0
-    @ObservationIgnored private var take: (file: String, original: String, format: TapeFormat, machine: String,
+    @ObservationIgnored private var take: (original: String, format: TapeFormat, machine: String,
                                            look: ClipLook, started: Date)?
     @ObservationIgnored private var tick: Timer?
     @ObservationIgnored private var zoomTimer: Timer?
@@ -196,28 +195,24 @@ final class Camcorder {
     private func wire() {
         guard !wired, let renderer else { return }
         wired = true
-        let look = self.look, recorder = self.recorder, fx = self.audioFX
+        let look = self.look
         let originals = self.originals, takeLog = self.takeLog
         camera.onVideo = { sample in
             guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let input = look.current
-            if recorder.isActive {
+            if originals.isActive {
                 originals.appendVideo(pb, at: time)
                 takeLog.note(time, input)
-                renderer.render(pb, input: input) { out in recorder.appendVideo(out, at: time) }
-            } else {
-                renderer.render(pb, input: input)
             }
+            renderer.render(pb, input: input)
         }
         camera.onAudio = { [weak self] sample in
             if let d = CMSampleBufferGetFormatDescription(sample),
                let a = CMAudioFormatDescriptionGetStreamBasicDescription(d) {
                 self?.noteMicRate(a.pointee.mSampleRate)
             }
-            guard recorder.isActive else { return }
             originals.appendAudio(sample)
-            recorder.appendAudio(fx.process(sample, format: look.current.format) ?? sample)
         }
     }
 
@@ -277,23 +272,13 @@ final class Camcorder {
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
             return
         }
-        let name = UUID().uuidString
-        let file = name + ".mov", original = name + "-original.mov"
-        let url = TapeLibrary.clipFolder.appendingPathComponent(file)
-        let fx = audioFX
-        camera.audioQueue.async { fx.reset() }
+        let original = UUID().uuidString + "-original.mov"
         let rate = micAccess == .granted ? currentMicRate : nil
-        do {
-            try recorder.start(url: url, format: format, sampleRate: rate)
-        } catch {
-            flash("CAUTION")
-            return
-        }
         originals.start(url: TapeLibrary.clipFolder.appendingPathComponent(original), sampleRate: rate)
         takeLog.begin()
         var t = tweaks.safe
         t.stamp = dateStamp
-        take = (file, original, format, machine.id, ClipLook(format: format, tweaks: t), Date())
+        take = (original, format, machine.id, ClipLook(format: format, tweaks: t), Date())
         elapsed = 0
         recording = true
         if fader == .armed {
@@ -319,37 +304,23 @@ final class Camcorder {
         // Leaving the app mid-take still gets the file closed properly.
         let bg = UIApplication.shared.beginBackgroundTask(withName: "finish take", expirationHandler: nil)
         let log = takeLog.end()
-        let group = DispatchGroup()
-        let end = TakeEnd()
-        group.enter()
-        recorder.stop { url, seconds in
-            end.url = url
-            end.seconds = seconds
-            group.leave()
-        }
-        group.enter()
-        originals.stop { ok in
-            end.keptOriginal = ok
-            group.leave()
-        }
-        group.notify(queue: .main) { [weak self] in
+        originals.stop { [weak self] ok, seconds in
             if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
-            let originalURL = current.map { TapeLibrary.clipFolder.appendingPathComponent($0.original) }
-            let keptOriginal = end.keptOriginal
-            guard let self, let current, end.url != nil, end.seconds >= 0.3 else {
-                if let originalURL { try? FileManager.default.removeItem(at: originalURL) }
-                self?.finishing = false
-                self?.elapsed = 0
-                return
-            }
+            guard let self else { return }
             self.finishing = false
             self.elapsed = 0
-            if keptOriginal, let originalURL, let data = try? JSONEncoder().encode(log) {
-                try? data.write(to: TakeLog.url(for: originalURL), options: .atomic)
+            guard let current else { return }
+            let url = TapeLibrary.clipFolder.appendingPathComponent(current.original)
+            guard ok, seconds >= 0.3 else {
+                try? FileManager.default.removeItem(at: url)
+                return
             }
-            self.library.add(Clip(file: current.file, duration: end.seconds, recordedAt: current.started,
+            if let data = try? JSONEncoder().encode(log) {
+                try? data.write(to: TakeLog.url(for: url), options: .atomic)
+            }
+            self.library.add(Clip(file: current.original, duration: seconds, recordedAt: current.started,
                                   format: current.format, machine: current.machine,
-                                  original: keptOriginal ? current.original : nil, look: current.look))
+                                  original: current.original, look: current.look))
         }
     }
 
@@ -485,9 +456,3 @@ final class Camcorder {
     }
 }
 
-/// How the two files of a take came out (both report on the main queue).
-private final class TakeEnd: @unchecked Sendable {
-    var url: URL?
-    var seconds = 0.0
-    var keptOriginal = false
-}

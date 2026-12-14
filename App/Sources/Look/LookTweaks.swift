@@ -57,3 +57,31 @@ struct ClipLook: Codable, Hashable {
     var format: TapeFormat?
     var tweaks = LookTweaks()
 }
+
+extension LookParams {
+    /// Nothing done to the picture.
+    static let clean = LookParams(lumaBlur: 0, chromaBlur: 0, chromaShift: 0, chromaLag: 0,
+                                  sharpen: 0, noise: 0, chromaNoise: 0, saturation: 1,
+                                  warmth: 0, blackLift: 0, highlightClip: 0, headSwitch: 0,
+                                  wobble: 0, dropout: 0, interlace: 0, blockSoft: 0, crunch: 0,
+                                  rollingShutter: 0, vignette: 0, gamma: 1, bloom: 0)
+}
+
+extension ClipLook {
+    /// What the renderer needs for one frame of a clip, `seconds` into it.
+    func input(at seconds: Double, recordedAt: Date, log: TakeLog?) -> LookInput {
+        let s = seconds.isFinite ? max(seconds, 0) : 0
+        var i = LookInput()
+        i.format = format ?? .minidv
+        i.clean = format == nil
+        i.stampOn = true
+        i.tweaks = tweaks.safe
+        i.stampDate = recordedAt.addingTimeInterval(s)
+        if let m = log?.at(s) {
+            i.skew = m.skew
+            i.fade = m.fade
+            i.night = m.night
+        }
+        return i
+    }
+}

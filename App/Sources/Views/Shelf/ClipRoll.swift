@@ -2,33 +2,52 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-/// Still frames from clips, made once and kept while there's memory for them.
+/// Still frames from clips, with each clip's look on, made once and kept while there's
+/// memory for them.
 enum Thumbnails {
     private static let cache = NSCache<NSString, UIImage>()
 
-    static func cached(_ url: URL) -> UIImage? {
-        cache.object(forKey: url.lastPathComponent as NSString)
+    static func key(_ clip: Clip) -> String {
+        var h = Hasher()
+        h.combine(clip.currentLook)
+        return clip.file + "|" + String(h.finalize())
     }
 
-    static func image(for url: URL) async -> UIImage? {
-        let key = url.lastPathComponent as NSString
+    static func cached(_ clip: Clip) -> UIImage? {
+        cache.object(forKey: key(clip) as NSString)
+    }
+
+    static func image(for clip: Clip, url: URL) async -> UIImage? {
+        let key = key(clip) as NSString
         if let img = cache.object(forKey: key) { return img }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 320, height: 240)
+        gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
         guard let cg = try? await gen.image(at: CMTime(value: 1, timescale: 3)).image else { return nil }
-        let img = UIImage(cgImage: cg)
-        cache.setObject(img, forKey: key)
+        let img: UIImage?
+        if clip.original != nil {
+            let look = clip.currentLook, date = clip.recordedAt
+            img = await withCheckedContinuation { done in
+                DispatchQueue.global(qos: .utility).async {
+                    done.resume(returning: StillLook.shared.render(cg, look: look, date: date))
+                }
+            }
+        } else {
+            // Shot before originals were kept: the look is already in the picture.
+            img = UIImage(cgImage: cg)
+        }
+        if let img { cache.setObject(img, forKey: key) }
         return img
     }
 }
 
-/// A clip's first moments as a still.
+/// A clip's first moments as a still, with its look.
 struct ClipThumbnail: View {
-    let url: URL
+    @Environment(TapeLibrary.self) var library
+    let clip: Clip
     @State private var image: UIImage?
 
     var body: some View {
@@ -39,9 +58,9 @@ struct ClipThumbnail: View {
             }
         }
         .clipped()
-        .task(id: url) {
-            image = Thumbnails.cached(url)
-            if image == nil { image = await Thumbnails.image(for: url) }
+        .task(id: Thumbnails.key(clip)) {
+            image = Thumbnails.cached(clip)
+            if image == nil { image = await Thumbnails.image(for: clip, url: library.url(of: clip)) }
         }
     }
 }
@@ -101,7 +120,7 @@ struct ClipRoll: View {
 
     private func cell(_ c: Clip) -> some View {
         let on = selection.contains(c.id)
-        return ClipThumbnail(url: library.url(of: c))
+        return ClipThumbnail(clip: c)
             .aspectRatio(4 / 3, contentMode: .fit)
             .overlay(alignment: .bottomTrailing) {
                 Text(c.duration.counterText)
@@ -124,20 +143,6 @@ struct ClipRoll: View {
                 }
                 .frame(width: 20, height: 20)
                 .padding(5)
-            }
-            .overlay {
-                if let p = library.relooking[c.id] {
-                    // The new look being made: the bar fills as it goes.
-                    ZStack(alignment: .bottomLeading) {
-                        Color.black.opacity(0.45)
-                        ProgressView().tint(.white)
-                        GeometryReader { g in
-                            Rectangle().fill(Color.white)
-                                .frame(width: g.size.width * CGFloat(p.isFinite ? max(0, min(p, 1)) : 0), height: 3)
-                                .frame(maxHeight: .infinity, alignment: .bottom)
-                        }
-                    }
-                }
             }
             .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(on ? Color.white : .clear, lineWidth: 2))
             .clipShape(RoundedRectangle(cornerRadius: 4))

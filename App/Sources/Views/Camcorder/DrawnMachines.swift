@@ -389,7 +389,7 @@ struct RollThumb: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color(white: 0.12))
                 if let last {
-                    ClipThumbnail(url: library.url(of: last))
+                    ClipThumbnail(clip: last)
                         .id(last.id)
                 }
             }

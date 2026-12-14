@@ -1,10 +1,10 @@
 import AVFoundation
 import Foundation
 
-/// Writes the camera's own picture and the microphone as they are, at full quality, beside
-/// the camcorder's tape. Every look can be made again from this, and it's what you get
-/// when you want the video without one. The file is opened at the first frame, so it
-/// takes whatever size and way up the camera is giving.
+/// Writes the camera's own picture and the microphone as they are, at full quality. This
+/// is the only file a take makes: the look is laid on as it plays, and baked in only when
+/// a video is saved out with it. The file is opened at the first frame, so it takes
+/// whatever size and way up the camera is giving.
 final class OriginalRecorder {
     private let queue = DispatchQueue(label: "homegrain.original")
     private let lock = NSLock()
@@ -139,18 +139,22 @@ final class OriginalRecorder {
         }
     }
 
-    /// Closes the file; `done` runs on the main queue with whether it was written.
-    func stop(_ done: @escaping (Bool) -> Void) {
+    /// Closes the file; `done` runs on the main queue with whether it was written, and its
+    /// length in seconds.
+    func stop(_ done: @escaping (Bool, Double) -> Void) {
         setActive(false)
         queue.async { [self] in
             let file = url
             guard let writer else {
                 if let file { try? FileManager.default.removeItem(at: file) }
-                DispatchQueue.main.async { done(false) }
+                DispatchQueue.main.async { done(false, 0) }
                 return
             }
             let started = sessionStarted
             let last = lastVideoTime
+            let length = (started && last.isValid && firstTime.isValid)
+                ? CMTimeGetSeconds(CMTimeSubtract(last, firstTime)) + 1.0 / 30.0 : 0
+            let secs = length.isFinite ? max(length, 0) : 0
             self.writer = nil
             videoIn?.markAsFinished()
             audioIn?.markAsFinished()
@@ -160,14 +164,14 @@ final class OriginalRecorder {
             guard started, last.isValid, writer.status == .writing else {
                 writer.cancelWriting()
                 if let file { try? FileManager.default.removeItem(at: file) }
-                DispatchQueue.main.async { done(false) }
+                DispatchQueue.main.async { done(false, 0) }
                 return
             }
             writer.endSession(atSourceTime: CMTimeAdd(last, CMTime(value: 1, timescale: 30)))
             writer.finishWriting {
                 let ok = writer.status == .completed
                 if !ok, let file { try? FileManager.default.removeItem(at: file) }
-                DispatchQueue.main.async { done(ok) }
+                DispatchQueue.main.async { done(ok, ok ? secs : 0) }
             }
         }
     }

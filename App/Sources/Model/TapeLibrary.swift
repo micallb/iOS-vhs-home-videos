@@ -10,12 +10,6 @@ final class TapeLibrary {
     private(set) var clips: [Clip] = []
     /// Tapes made up from clips, newest first.
     private(set) var tapes: [Tape] = []
-    /// Clips having their look made again, and how far each has got (0...1).
-    private(set) var relooking: [UUID: Double] = [:]
-    /// Set when a look couldn't be made.
-    var lookProblem: String?
-    @ObservationIgnored private var lookQueue: [(id: UUID, look: ClipLook)] = []
-    @ObservationIgnored private var lookRunning = false
 
     static var root: URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
@@ -41,9 +35,31 @@ final class TapeLibrary {
         if let data = try? Data(contentsOf: Self.clipsURL),
            let list = try? JSONDecoder().decode([Clip].self, from: data) {
             clips = list
+            dropBakedCopies()
         } else {
             migrate()
         }
+    }
+
+    /// For a while each take also wrote a copy with its look baked in. Only the original is
+    /// kept now: the look goes on as it plays.
+    private func dropBakedCopies() {
+        let fm = FileManager.default
+        var baked: [String] = []
+        func fix(_ c: inout Clip) {
+            guard let o = c.original, c.file != o,
+                  fm.fileExists(atPath: Self.clipFolder.appendingPathComponent(o).path) else { return }
+            baked.append(c.file)
+            c.file = o
+        }
+        for i in clips.indices { fix(&clips[i]) }
+        for t in tapes.indices {
+            for i in tapes[t].clips.indices { fix(&tapes[t].clips[i]) }
+        }
+        guard !baked.isEmpty else { return }
+        for f in Set(baked) { try? fm.removeItem(at: Self.clipFolder.appendingPathComponent(f)) }
+        saveClips()
+        save()
     }
 
     /// Before the camera roll, every take went onto the tape in the camcorder. Those takes
@@ -70,10 +86,9 @@ final class TapeLibrary {
 
     func tape(_ id: UUID) -> Tape? { tapes.first { $0.id == id } }
 
-    /// The file to show and play: the tape, or the original when that's the look chosen.
+    /// The clip's file: the original (or, for takes from before originals, the tape).
     func url(of clip: Clip) -> URL {
-        if clip.showsOriginal, let o = clip.original { return Self.clipFolder.appendingPathComponent(o) }
-        return Self.clipFolder.appendingPathComponent(clip.file)
+        Self.clipFolder.appendingPathComponent(clip.file)
     }
 
     /// The camera's own full-quality file, if this clip kept one.
@@ -214,79 +229,24 @@ final class TapeLibrary {
 
     // MARK: Looks
 
-    /// Gives these clips a new look. Choosing the original is instant; a format's look is
-    /// made again from the original, one clip after another, and swapped in when done.
-    /// Clips without an original keep the look they were shot with.
+    /// Gives these clips a new look, straight away: nothing is made, the look goes on as
+    /// they play. Takes from before originals keep the look they were shot with.
     func changeLook(_ ids: [UUID], to look: ClipLook) {
         let look = ClipLook(format: look.format, tweaks: look.tweaks.safe)
         for id in ids {
             guard let c = clips.first(where: { $0.id == id }), c.original != nil else { continue }
-            if look.format == nil {
-                setLook(id, look, file: nil)
-            } else {
-                lookQueue.removeAll { $0.id == id }
-                lookQueue.append((id, look))
-                relooking[id] = 0
-            }
+            setLook(id, look)
         }
-        runLooks()
-    }
-
-    private func runLooks() {
-        guard !lookRunning, !lookQueue.isEmpty else { return }
-        lookRunning = true
-        let job = lookQueue.removeFirst()
-        guard let clip = clips.first(where: { $0.id == job.id }), let original = originalURL(of: clip) else {
-            relooking[job.id] = nil
-            lookRunning = false
-            runLooks()
-            return
-        }
-        let file = UUID().uuidString + ".mov"
-        let out = Self.clipFolder.appendingPathComponent(file)
-        let sink = LookProgress(library: self, id: job.id)
-        Task { @MainActor in
-            let ok = await Relook.render(original: original, look: job.look, recordedAt: clip.recordedAt, to: out,
-                                         progress: sink.report)
-            // A newer choice for the same clip is still to come: this one isn't wanted.
-            let superseded = self.lookQueue.contains { $0.id == job.id }
-            if ok, !superseded, self.clips.contains(where: { $0.id == job.id }) {
-                self.setLook(job.id, job.look, file: file)
-            } else {
-                try? FileManager.default.removeItem(at: out)
-                if !ok { self.lookProblem = "That look couldn't be made. Keep Homegrain open while it works, then try again." }
-            }
-            if !superseded { self.relooking[job.id] = nil }
-            self.lookRunning = false
-            self.runLooks()
-        }
-    }
-
-    fileprivate func noteProgress(_ id: UUID, _ p: Double) {
-        guard relooking[id] != nil, p.isFinite else { return }
-        // Only whole percents: each change redraws the clip.
-        let rounded = (max(0, min(p, 1)) * 100).rounded() / 100
-        if relooking[id] != rounded { relooking[id] = rounded }
     }
 
     /// Puts a clip's new look on it everywhere it is, the roll and every tape.
-    private func setLook(_ id: UUID, _ look: ClipLook, file: String?) {
-        var old: [Clip] = []
-        for i in clips.indices where clips[i].id == id {
-            old.append(clips[i])
-            clips[i].look = look
-            if let file { clips[i].file = file }
-        }
+    private func setLook(_ id: UUID, _ look: ClipLook) {
+        for i in clips.indices where clips[i].id == id { clips[i].look = look }
         for t in tapes.indices {
-            for i in tapes[t].clips.indices where tapes[t].clips[i].id == id {
-                old.append(tapes[t].clips[i])
-                tapes[t].clips[i].look = look
-                if let file { tapes[t].clips[i].file = file }
-            }
+            for i in tapes[t].clips.indices where tapes[t].clips[i].id == id { tapes[t].clips[i].look = look }
         }
         saveClips()
         save()
-        if file != nil { removeUnheld(old) }
     }
 
     func save() {
@@ -306,19 +266,3 @@ final class TapeLibrary {
     }
 }
 
-/// Passes a re-render's progress back to the main queue.
-private final class LookProgress: @unchecked Sendable {
-    weak var library: TapeLibrary?
-    let id: UUID
-
-    init(library: TapeLibrary, id: UUID) {
-        self.library = library
-        self.id = id
-    }
-
-    func report(_ p: Double) {
-        DispatchQueue.main.async { [self] in
-            library?.noteProgress(id, p)
-        }
-    }
-}

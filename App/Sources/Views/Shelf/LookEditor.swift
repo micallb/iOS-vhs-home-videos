@@ -39,7 +39,7 @@ struct LookSliders: View {
 }
 
 /// Changes the look of clips already shot: another format, the sliders, or the original
-/// as the camera saw it. The new look is made from each clip's original.
+/// as the camera saw it. Nothing is re-made: the look goes on as the clip plays.
 struct LookEditor: View {
     @Environment(\.dismiss) var dismiss
     @Environment(TapeLibrary.self) var library
@@ -134,7 +134,7 @@ struct LiveLookSection: View {
         } header: {
             Text("\(cam.format.legend) look on new videos")
         } footer: {
-            Text("Every video also keeps the camera's original at full quality, so its look can be changed later or left off.")
+            Text("Videos are kept as the camera's original, at full quality. The look goes on as they play, can be changed any time, and is only baked in when you save a video out with it.")
         }
     }
 }

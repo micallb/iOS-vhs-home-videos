@@ -84,10 +84,6 @@ struct ShelfView: View {
         .alert(problem ?? "", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .alert(library.lookProblem ?? "", isPresented: Binding(get: { library.lookProblem != nil },
-                                                               set: { if !$0 { library.lookProblem = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
         .sheet(item: $editing) { r in
             LookEditor(clips: r.clips)
         }

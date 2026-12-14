@@ -3,13 +3,14 @@ import CoreImage
 import Foundation
 import UIKit
 
-/// Makes a clip's tape again from its original, with a different look: picture through the
-/// look renderer, sound through the camcorder's mic, the take's fades and wobble from its
-/// log, the date as it was when it was shot.
+/// Bakes a clip's look into a new file, for saving out: picture through the look renderer,
+/// sound through the camcorder's mic, the take's fades and wobble from its log, the date as
+/// it was when it was shot. The original (no look) comes out cropped to 4:3 only.
 enum Relook {
     static func render(original: URL, look: ClipLook, recordedAt: Date, to out: URL,
                        progress: @escaping (Double) -> Void = { _ in }) async -> Bool {
-        guard let format = look.format, FileManager.default.fileExists(atPath: original.path) else { return false }
+        guard FileManager.default.fileExists(atPath: original.path) else { return false }
+        let format = look.format ?? .minidv
         let asset = AVURLAsset(url: original)
         guard let video = (try? await asset.loadTracks(withMediaType: .video))?.first else { return false }
         let audio = (try? await asset.loadTracks(withMediaType: .audio))?.first
@@ -20,18 +21,17 @@ enum Relook {
             sampleRate = asbd.pointee.mSampleRate
         }
         let log = TakeLog.load(for: original)
-        let tweaks = look.tweaks.safe
         return await withCheckedContinuation { done in
             DispatchQueue.global(qos: .userInitiated).async {
                 let ok = run(asset: asset, video: video, audio: audio, duration: duration, sampleRate: sampleRate,
-                             format: format, tweaks: tweaks, log: log, recordedAt: recordedAt, out: out, progress: progress)
+                             format: format, look: look, log: log, recordedAt: recordedAt, out: out, progress: progress)
                 done.resume(returning: ok)
             }
         }
     }
 
     private static func run(asset: AVURLAsset, video: AVAssetTrack, audio: AVAssetTrack?, duration: Double,
-                            sampleRate: Double, format: TapeFormat, tweaks: LookTweaks, log: TakeLog?,
+                            sampleRate: Double, format: TapeFormat, look: ClipLook, log: TakeLog?,
                             recordedAt: Date, out: URL, progress: @escaping (Double) -> Void) -> Bool {
         guard let renderer = LookRenderer(), let reader = try? AVAssetReader(asset: asset) else { return false }
         let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
@@ -111,15 +111,7 @@ enum Relook {
                 let pts = CMSampleBufferGetPresentationTimeStamp(sample)
                 let secs = CMTimeGetSeconds(CMTimeSubtract(pts, first))
                 let s = secs.isFinite ? max(secs, 0) : 0
-                let moment: (skew: Float, fade: Float, night: Bool) = log?.at(s) ?? (skew: 0, fade: 0, night: false)
-                var input = LookInput()
-                input.format = format
-                input.stampOn = true
-                input.skew = moment.skew
-                input.fade = moment.fade
-                input.night = moment.night
-                input.tweaks = tweaks
-                input.stampDate = recordedAt.addingTimeInterval(s)
+                let input = look.input(at: s, recordedAt: recordedAt, log: log)
                 let sema = DispatchSemaphore(value: 0)
                 var made: CVPixelBuffer?
                 let sent = renderer.render(pb, input: input) { outPB in
@@ -152,7 +144,8 @@ enum Relook {
                         group.leave()
                         return
                     }
-                    if !audioIn.append(fx.process(sample, format: format) ?? sample) {
+                    let sound = look.format == nil ? sample : (fx.process(sample, format: format) ?? sample)
+                    if !audioIn.append(sound) {
                         state.fail()
                     }
                 }
@@ -203,55 +196,33 @@ private final class RelookState: @unchecked Sendable {
     }
 }
 
-/// One still from a clip's original, shown with a look as it's being chosen.
-final class LookPreview {
-    private let queue = DispatchQueue(label: "homegrain.preview")
+/// Lays a look on single stills (thumbnails, the look editor's preview), one at a time.
+final class StillLook: @unchecked Sendable {
+    static let shared = StillLook()
+    private let queue = DispatchQueue(label: "homegrain.stills")
     private let renderer = LookRenderer()
     private let context = CIContext()
-    private var source: CVPixelBuffer?
-    private var generation = 0
 
-    /// Reads a frame a moment into the original.
-    func load(_ original: URL) async -> UIImage? {
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: original))
-        gen.appliesPreferredTrackTransform = true
-        gen.maximumSize = CGSize(width: 1920, height: 1920)
-        var still = try? await gen.image(at: CMTime(value: 1, timescale: 1)).image
-        if still == nil { still = try? await gen.image(at: .zero).image }
-        guard let cg = still else { return nil }
-        let pb = Self.pixelBuffer(cg)
-        queue.sync { source = pb }
-        return UIImage(cgImage: cg)
-    }
-
-    /// The still with this look; the newest request wins.
-    func render(_ look: ClipLook, date: Date, _ done: @escaping (UIImage?) -> Void) {
-        queue.async { [self] in
-            generation += 1
-            let mine = generation
-            guard let format = look.format, let source, let renderer else {
-                DispatchQueue.main.async { done(nil) }
-                return
-            }
-            var input = LookInput()
-            input.format = format
-            input.tweaks = look.tweaks.safe
-            input.stampDate = date
+    /// Blocks while the GPU works: call it off the main thread.
+    func render(_ cg: CGImage, look: ClipLook, date: Date) -> UIImage? {
+        queue.sync {
+            guard let renderer, let pb = Self.pixelBuffer(cg) else { return nil }
+            var input = look.input(at: 0, recordedAt: date, log: nil)
+            input.noHistory = true
             let sema = DispatchSemaphore(value: 0)
-            var made: CVPixelBuffer?
-            let sent = renderer.render(source, input: input) { out in
-                made = out
+            let box = PixelBox()
+            let sent = renderer.render(pb, input: input) { out in
+                box.value = out
                 sema.signal()
             }
-            guard sent, sema.wait(timeout: .now() + 2) == .success, let made, mine == generation else { return }
+            guard sent, sema.wait(timeout: .now() + 2) == .success, let made = box.value else { return nil }
             let ci = CIImage(cvPixelBuffer: made)
-            guard let cg = context.createCGImage(ci, from: ci.extent) else { return }
-            let img = UIImage(cgImage: cg)
-            DispatchQueue.main.async { done(img) }
+            guard let out = context.createCGImage(ci, from: ci.extent) else { return nil }
+            return UIImage(cgImage: out)
         }
     }
 
-    private static func pixelBuffer(_ cg: CGImage) -> CVPixelBuffer? {
+    static func pixelBuffer(_ cg: CGImage) -> CVPixelBuffer? {
         let w = cg.width, h = cg.height
         guard w >= 2, h >= 2 else { return nil }
         let attrs: [String: Any] = [
@@ -271,5 +242,45 @@ final class LookPreview {
         else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         return pb
+    }
+}
+
+private final class PixelBox: @unchecked Sendable {
+    var value: CVPixelBuffer?
+}
+
+/// One still from a clip's original, shown with a look as it's being chosen.
+final class LookPreview: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "homegrain.preview")
+    private var source: CGImage?
+    private let lock = NSLock()
+    private var latest = 0
+
+    private func isLatest(_ n: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return n == latest
+    }
+
+    /// Reads a frame a moment into the original.
+    func load(_ original: URL) async -> UIImage? {
+        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: original))
+        gen.appliesPreferredTrackTransform = true
+        gen.maximumSize = CGSize(width: 1280, height: 1280)
+        var still = try? await gen.image(at: CMTime(value: 1, timescale: 1)).image
+        if still == nil { still = try? await gen.image(at: .zero).image }
+        guard let cg = still else { return nil }
+        queue.sync { source = cg }
+        return UIImage(cgImage: cg)
+    }
+
+    /// The still with this look; the newest request wins.
+    func render(_ look: ClipLook, date: Date, _ done: @escaping (UIImage?) -> Void) {
+        lock.lock(); latest += 1; let mine = latest; lock.unlock()
+        queue.async { [self] in
+            guard isLatest(mine), let source else { return }
+            let img = StillLook.shared.render(source, look: look, date: date)
+            guard isLatest(mine) else { return }
+            DispatchQueue.main.async { done(img) }
+        }
     }
 }
