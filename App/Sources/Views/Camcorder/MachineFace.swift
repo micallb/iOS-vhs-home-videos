@@ -10,6 +10,14 @@ struct FaceLayout: Decodable {
     let size: [Double]
     let screen: [Double]
     let keys: [Double]?
+    /// The moulding's colour around the key panel (0–255 RGB).
+    let panel: [Int]?
+
+    var panelColor: Color {
+        guard let p = panel, p.count == 3 else { return Color(white: 0.08) }
+        // a shade deeper than the surface around it: the panel is recessed
+        return Color(red: Double(p[0]) / 255 * 0.72, green: Double(p[1]) / 255 * 0.72, blue: Double(p[2]) / 255 * 0.72)
+    }
 
     var aspect: CGFloat {
         guard size.count == 2, size[0] > 0, size[1] > 0 else { return 2.0 / 3 }
@@ -53,6 +61,32 @@ struct MachinePhotos {
         return MachinePhotos(face: face, layout: layout, strip: strip, stripLayout: stripLayout)
     }
 
+    /// Where the face sits when fitted into `size`.
+    func box(in size: CGSize) -> CGRect {
+        let a = layout.aspect
+        let w = min(size.width, size.height * a), h = w / max(a, 0.01)
+        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+    }
+
+    /// Whether every key comes out big enough to press at this size. A photo whose keys are
+    /// drawn too small to hit is left for the drawn machine instead.
+    func keysUsable(in size: CGSize, controls: Int) -> Bool {
+        let b = box(in: size)
+        guard b.width.isFinite, b.width > 1, let slot = CGRect(fractions: layout.keys, in: b) else { return false }
+        let minKey: CGFloat = 16
+        if let l = stripLayout, l.size.count == 2, l.size[0] > 0, l.size[1] > 0 {
+            let sa = CGFloat(l.size[0] / l.size[1])
+            let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
+            let strip = CGRect(x: 0, y: 0, width: sw, height: sh)
+            for f in l.keys {
+                guard let r = CGRect(fractions: f, in: strip), min(r.width, r.height) >= minKey else { return false }
+            }
+            return true
+        }
+        let n = CGFloat(max(controls, 1))
+        return slot.height >= minKey && slot.width / n >= minKey
+    }
+
     private static let crops = NSCache<NSString, UIImage>()
 
     /// One key cut out of the strip photo.
@@ -79,12 +113,20 @@ struct MachineFace: View {
 
     var body: some View {
         GeometryReader { geo in
-            let a = photos.layout.aspect
-            let w = min(geo.size.width, geo.size.height * a), h = w / max(a, 0.01)
-            let box = CGRect(x: (geo.size.width - w) / 2, y: (geo.size.height - h) / 2, width: w, height: h)
+            let box = photos.box(in: geo.size)
             ZStack(alignment: .topLeading) {
                 if let screen = CGRect(fractions: photos.layout.screen, in: box) {
                     screenView(screen)
+                }
+                if let slot = CGRect(fractions: photos.layout.keys, in: box) {
+                    // the recess the keys sit in, seen through the panel's opening
+                    Rectangle()
+                        .fill(photos.layout.panelColor)
+                        .overlay(LinearGradient(colors: [.black.opacity(0.45), .clear, .white.opacity(0.06)],
+                                                startPoint: .top, endPoint: .bottom))
+                        .frame(width: slot.width + 8, height: slot.height + 8)
+                        .offset(x: slot.minX - 4, y: slot.minY - 4)
+                        .allowsHitTesting(false)
                 }
                 Image(uiImage: photos.face)
                     .resizable()
@@ -132,6 +174,8 @@ struct MachineFace: View {
             let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
             ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
                 if let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i, machine: cam.machine) {
+                    // Small keys still get a finger-sized place to press.
+                    let tw = max(r.width, 30), th = max(r.height, 36)
                     ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
                         Image(uiImage: img)
                             .resizable()
@@ -140,9 +184,10 @@ struct MachineFace: View {
                             .scaleEffect(down ? 0.97 : 1)
                             .offset(y: down ? 1.5 : 0)
                             .shadow(color: .black.opacity(down ? 0.2 : 0.5), radius: down ? 1 : 2.5, y: down ? 0.5 : 2)
+                            .frame(width: tw, height: th)
                     }
-                    .frame(width: r.width, height: r.height)
-                    .offset(x: r.minX, y: r.minY)
+                    .frame(width: tw, height: th)
+                    .offset(x: r.midX - tw / 2, y: r.midY - th / 2)
                 }
             }
         } else {

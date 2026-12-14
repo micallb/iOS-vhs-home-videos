@@ -15,7 +15,8 @@ struct CamcorderView: View {
             let landscape = size.width > size.height * 1.15
             let pad: CGFloat = 14
             Group {
-                if !landscape, let photos = MachinePhotos.load(cam.machine) {
+                if !landscape, let photos = MachinePhotos.load(cam.machine),
+                   photos.keysUsable(in: size, controls: cam.machine.controls.count) {
                     MachineFace(photos: photos, showMenu: showMenu, askDelete: { confirmDelete = true })
                         .id(cam.machine.id)
                         .transition(.opacity)

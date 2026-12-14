@@ -134,6 +134,12 @@ def process_face(img, longest=1800):
     layout = {"size": [W, H], "screen": norm(screen)}
     if keys is not None:
         layout["keys"] = norm(keys)
+        # The colour of the moulding around the key panel: the app fills the gaps between
+        # the keys with it, a shade deeper, so the panel reads as recessed into the body.
+        ring = ndimage.binary_dilation(lab == keys["id"], iterations=14) & ~ndimage.binary_dilation(lab == keys["id"], iterations=4)
+        ring &= px[..., 3] > 250
+        if ring.any():
+            layout["panel"] = [int(v) for v in np.median(px[ring][:, :3], axis=0)]
     return rgba, layout
 
 
