@@ -61,6 +61,9 @@ final class ExportTests: LibraryCase {
     func testAMissingVideoIsAnErrorNotAGap() async throws {
         let c = try await clip(1)
         let gone = Clip(file: "gone.mov", duration: 2, recordedAt: date(2), original: "gone.mov")
+        // This suite's first test: the scene that is there exports, with every codec still cold.
+        let made = try await MovieMaker.movie(of: Tape(format: .vhsc, minutes: 20, clips: [c]), library: TapeLibrary())
+        try FileManager.default.removeItem(at: made.url)
         do {
             _ = try await MovieMaker.movie(of: Tape(format: .vhsc, minutes: 20, clips: [c, gone]), library: TapeLibrary())
             XCTFail("it should have said so")

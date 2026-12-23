@@ -95,6 +95,7 @@ final class ScreenTests: LibraryCase {
         try await shoot("recents", library: l, cam: cam, LibraryView(camera: {}))
         cam.section = .tapes
         try await shoot("tapes", library: l, cam: cam, LibraryView(camera: {}))
+        cam.section = .recents
         try await shoot("recents-bigtype", library: l, cam: cam, sizes: ["phone"], type: .accessibility2, LibraryView(camera: {}))
         l.leave(shelf.id, at: 1.5)
         try await shoot("detail", library: l, cam: cam,

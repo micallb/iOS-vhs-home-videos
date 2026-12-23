@@ -174,7 +174,7 @@ enum Relook {
             let n = state.count
             still = n == seen ? still + 1 : 0
             seen = n
-            guard state.broken || stop.isSet || writer.status != .writing || still >= 80 else { continue }
+            guard state.broken || stop.isSet || writer.status != .writing || still >= 160 else { continue }
             if !stop.isSet {
                 NSLog("Relook gave up after %d buffers: reader %d %@, writer %d %@, picture ready %d done %d, sound ready %d done %d", n,
                       reader.status.rawValue, String(describing: reader.error), writer.status.rawValue, String(describing: writer.error),
