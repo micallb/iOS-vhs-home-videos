@@ -65,11 +65,14 @@ struct TapesView: View {
     @AppStorage("tapeOrder") private var order: TapeOrder = .made
     @AppStorage("tapesAsList") private var asList = false
     @State private var search = ""
+    @State private var searching = false
+    @FocusState private var typing: Bool
     @State private var selected: UUID?
     @State private var playing: PlayRequest?
     @State private var building: EditTape?
     @State private var dropping: UUID?
 
+    private var words: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var finished: [Tape] { library.tapes.filter { !$0.isDraft } }
 
     var body: some View {
@@ -77,14 +80,14 @@ struct TapesView: View {
         ZStack {
             ScrollView {
                 VStack(spacing: 0) {
+                    tools
                     inProgress
-                    if !finished.isEmpty { tools }
                     if finished.isEmpty {
                         empty
                     } else if found.isEmpty {
                         Text("No tape matches \u{201C}\(search)\u{201D}")
                             .font(.callout).foregroundStyle(.white.opacity(0.75)).padding(.top, 40)
-                    } else if asList || !search.isEmpty {
+                    } else if asList || !words.isEmpty {
                         LazyVStack(spacing: 8) { ForEach(found) { row($0) } }.padding(.horizontal, 16).padding(.top, 6)
                     } else {
                         ForEach(TapeFormat.allCases) { f in
@@ -96,9 +99,10 @@ struct TapesView: View {
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
+            .blur(radius: selected == nil ? 0 : 10)
             .accessibilityHidden(selected != nil)
             if let id = selected, let tape = library.tape(id) {
-                Color.black.opacity(0.62).ignoresSafeArea().onTapGesture { selected = nil }
+                Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { selected = nil }
                     .accessibilityLabel("Put the tape back").accessibilityAddTraits(.isButton)
                 TapeDetail(tape: tape, close: { selected = nil },
                            play: { clip, at in playing = PlayRequest(tape: tape, clip: clip, at: at) },
@@ -107,7 +111,7 @@ struct TapesView: View {
                                building = EditTape(id: tape.id)
                            },
                            canPlay: !cam.recording && !cam.finishing)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(.scale(scale: 0.86).combined(with: .offset(y: 40)).combined(with: .opacity))
                     .id(id)
             }
         }
@@ -126,23 +130,17 @@ struct TapesView: View {
         }
     }
 
-    private var inProgress: some View {
+    /// Work in progress, under the finished tapes' tools and above the shelves.
+    @ViewBuilder private var inProgress: some View {
         let drafts = library.tapes.filter(\.isDraft)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(drafts.isEmpty ? "" : "In progress").font(.headline).foregroundStyle(Palette.white)
+        if !drafts.isEmpty, words.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("In progress").font(.headline).foregroundStyle(Palette.white)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                    .padding(.horizontal, 22)
                     .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button {
-                    click()
-                    building = EditTape(id: library.newDraft(with: [], format: cam.format).id)
-                } label: { Label("NEW TAPE", systemImage: "plus") }
-                    .buttonStyle(PlateButton())
-            }
-            .padding(.horizontal, 16)
-            if !drafts.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 14) {
                         ForEach(drafts) { t in
                             Button { building = EditTape(id: t.id) } label: { DraftCard(tape: t) }
                                 .buttonStyle(KeyPress())
@@ -156,40 +154,63 @@ struct TapesView: View {
                                 .accessibilityAction(named: "Throw away") { dropping = t.id }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 26)
                 }
             }
+            .padding(.top, 4)
         }
     }
 
     private var tools: some View {
-        HStack(spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6)).accessibilityHidden(true)
-                TextField("Label or date", text: $search)
-                    .foregroundStyle(.white)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .accessibilityLabel("Search tapes")
-                if !search.isEmpty {
-                    Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.6)) }
-                        .accessibilityLabel("Clear")
+        HStack(spacing: 4) {
+            if searching {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.white.opacity(0.6)).accessibilityHidden(true)
+                    TextField("Label or date", text: $search)
+                        .foregroundStyle(.white)
+                        .focused($typing)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("Search tapes")
+                    Button {
+                        search = ""
+                        typing = false
+                        searching = false
+                    } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.6)).frame(width: 36, height: 40) }
+                        .accessibilityLabel("Close search")
                 }
+                .font(.callout)
+                .padding(.leading, 12)
+                .frame(minHeight: 40)
+                .background(Capsule().fill(.black.opacity(0.4)))
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
+            } else {
+                if !finished.isEmpty {
+                    Button {
+                        searching = true
+                        typing = true
+                    } label: { Image(systemName: "magnifyingglass") }
+                        .accessibilityLabel("Search tapes")
+                    Menu {
+                        Picker("Order", selection: $order) { ForEach(TapeOrder.allCases) { Text($0.name).tag($0) } }
+                        Picker("Show as", selection: $asList) {
+                            Label("Shelf", systemImage: "books.vertical").tag(false)
+                            Label("List", systemImage: "list.bullet").tag(true)
+                        }
+                    } label: { Image(systemName: "line.3.horizontal.decrease") }
+                        .accessibilityLabel("Order and layout. \(order.name), \(asList ? "list" : "shelf")")
+                }
+                Spacer()
+                Button {
+                    click()
+                    building = EditTape(id: library.newDraft(with: [], format: cam.format).id)
+                } label: { Label("NEW TAPE", systemImage: "plus") }
             }
-            .font(.callout)
-            .padding(.horizontal, 10)
-            .frame(minHeight: 36)
-            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.black.opacity(0.35)))
-            Menu {
-                Picker("Order", selection: $order) { ForEach(TapeOrder.allCases) { Text($0.name).tag($0) } }
-            } label: { Image(systemName: "arrow.up.arrow.down") }
-                .accessibilityLabel("Order: \(order.name)")
-            Button { asList.toggle() } label: { Image(systemName: asList ? "books.vertical.fill" : "list.bullet") }
-                .accessibilityLabel(asList ? "Show the shelf" : "Show a list")
         }
         .buttonStyle(PlateButton())
         .padding(.horizontal, 16)
+        .padding(.vertical, 2)
     }
 
     private var empty: some View {
@@ -256,6 +277,7 @@ extension TapeLibrary {
 struct TapeDetail: View {
     @Environment(TapeLibrary.self) private var library
     @Environment(AppSettings.self) private var settings
+    @Environment(MotionLight.self) private var light
     let tape: Tape
     let close: () -> Void
     /// Plays from a scene, some seconds into it (nil: from where the tape was left).
@@ -272,14 +294,14 @@ struct TapeDetail: View {
             Group {
                 if wide {
                     HStack(spacing: 18) {
-                        VStack(spacing: 10) { face; keys }
-                        card.frame(maxHeight: .infinity)
+                        VStack(spacing: 14) { face; keys }
+                        card
                     }
                     .frame(maxWidth: 820)
                 } else {
-                    VStack(spacing: 16) {
+                    VStack(spacing: 20) {
                         face
-                        card.frame(maxHeight: min(geo.size.height * 0.45, 380))
+                        card.frame(maxHeight: min(geo.size.height * 0.5, 460))
                         keys
                     }
                 }
@@ -306,7 +328,11 @@ struct TapeDetail: View {
 
     private var face: some View {
         CassetteFace(tape: tape, label: $label)
-            .frame(maxWidth: tape.format == .minidv || tape.format == .pocket ? 260 : 380)
+            .overlay(Glint(at: light.tilt.x))
+            .frame(maxWidth: tape.format == .minidv || tape.format == .pocket ? 270 : 390)
+            .rotation3DEffect(.degrees(light.tilt.x * 7), axis: (x: 0, y: 1, z: 0), perspective: 0.45)
+            .rotation3DEffect(.degrees(-light.tilt.y * 5), axis: (x: 1, y: 0, z: 0), perspective: 0.45)
+            .shadow(color: .black.opacity(0.5), radius: 26, y: 20)
     }
 
     private var card: some View {
@@ -317,16 +343,35 @@ struct TapeDetail: View {
     }
 
     private var keys: some View {
-        HStack(spacing: 14) {
+        let left = library.position(of: tape.id)
+        return HStack(spacing: 10) {
             if !tape.clips.isEmpty {
-                RubberButton(legend: "PLAY", lit: nil) { click(); play(nil, 0) }.disabled(!canPlay)
+                Button { click(); play(nil, 0) } label: {
+                    HStack(spacing: 9) {
+                        Image(systemName: "play.fill").font(.system(size: 15, weight: .black))
+                        Text(left > 0 ? "RESUME" : "PLAY").font(.system(.subheadline, weight: .heavy).width(.condensed)).tracking(0.6)
+                        if left > 0 {
+                            Text(left.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).opacity(0.65)
+                        }
+                    }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(MetalKey())
+                .disabled(!canPlay)
+                .accessibilityLabel(left > 0 ? "Resume at \(left.counterText)" : "Play")
             }
-            RubberButton(legend: "EDIT", lit: nil) { click(); edit() }
+            Button { click(); edit() } label: { Image(systemName: "timeline.selection") }
+                .buttonStyle(MetalKey(dark: true)).accessibilityLabel("Edit")
             if !tape.clips.isEmpty {
-                RubberButton(legend: "SAVE", lit: nil) { click(); export = .tape(tape) }
+                Button { click(); export = .tape(tape) } label: { Image(systemName: "square.and.arrow.up") }
+                    .buttonStyle(MetalKey(dark: true)).accessibilityLabel("Save or share")
             }
-            RubberButton(legend: "ERASE", lit: nil) { click(); confirmErase = true }
+            Button { click(); confirmErase = true } label: { Image(systemName: "trash") }
+                .buttonStyle(MetalKey(dark: true)).accessibilityLabel("Erase")
         }
+        .frame(maxWidth: 420)
     }
 
     private func click() {
@@ -343,6 +388,9 @@ struct IndexCard: View {
     var play: (Clip, _ at: Double) -> Void = { _, _ in }
     var save: (Clip) -> Void = { _ in }
 
+    /// The card is as tall as what's written on it, up to what there's room for.
+    @State private var written: CGFloat = 120
+
     private static let day: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "MMM d  h:mm a"
@@ -352,42 +400,63 @@ struct IndexCard: View {
     var body: some View {
         let here = left > 0 ? tape.scene(at: left)?.index : nil
         VStack(spacing: 0) {
-            HStack {
-                Handwriting(text: tape.scenesText, size: 14, color: Palette.pencil, scales: true)
+            HStack(alignment: .firstTextBaseline) {
+                Handwriting(text: tape.shotText.isEmpty ? tape.scenesText : tape.shotText, size: 15, color: Palette.pencil, scales: true).lineLimit(1)
                 Spacer()
-                Handwriting(text: tape.running.counterText, size: 14, color: Palette.pencil, scales: true)
+                Text(tape.running.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            Rectangle().fill(Color(red: 0.62, green: 0.1, blue: 0.1).opacity(0.7)).frame(height: 1.5)
+            .padding(.vertical, 8)
+            Rectangle().fill(Color(red: 0.62, green: 0.1, blue: 0.1).opacity(0.6)).frame(height: 1)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     if tape.clips.isEmpty {
                         Handwriting(text: "blank", size: 15, color: Palette.pencil, scales: true).padding(14)
                     }
-                    ForEach(Array(tape.clips.enumerated()), id: \.element.id) { i, clip in
-                        line(i, clip, here: here == i)
-                        Rectangle().fill(Color(red: 0.4, green: 0.5, blue: 0.7).opacity(0.25)).frame(height: 0.6)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(tape.clips.enumerated()), id: \.element.id) { i, clip in
+                            line(i, clip, here: here == i)
+                            if i < tape.clips.count - 1 {
+                                Rectangle().fill(Color(red: 0.4, green: 0.5, blue: 0.7).opacity(0.28)).frame(height: 0.6)
+                            }
+                        }
                     }
                 }
+                .padding(.vertical, 4)
+                .background(GeometryReader { g in
+                    Color.clear.onAppear { written = g.size.height }.onChange(of: g.size.height) { _, h in written = h }
+                })
             }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: written)
         }
         .background(Paper())
         .clipShape(RoundedRectangle(cornerRadius: 3))
-        .shadow(color: .black.opacity(0.45), radius: 5, y: 3)
+        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
+        .shadow(color: .black.opacity(0.45), radius: 18, y: 12)
     }
 
     private func line(_ i: Int, _ clip: Clip, here: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { play(clip, 0) } label: {
-                HStack(spacing: 6) {
-                    Text(here ? "\u{2192}" : " ").font(.system(size: 15, weight: .bold)).foregroundStyle(Palette.ink).frame(width: 16)
-                    Handwriting(text: "\(i + 1).  \(Self.day.string(from: clip.recordedAt))", size: 15, scales: true)
+                HStack(spacing: 10) {
+                    // A print stuck on beside the line.
+                    ClipThumbnail(clip: clip)
+                        .frame(width: 60, height: 45)
+                        .clipped()
+                        .padding(2.5)
+                        .background(Color(white: 0.98))
+                        .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
+                        .rotationEffect(.degrees([-0.9, 0.6, -0.3, 1.0][i % 4]))
+                    VStack(alignment: .leading, spacing: 0) {
+                        Handwriting(text: Self.day.string(from: clip.recordedAt), size: 16, scales: true).lineLimit(1)
+                        if here { Handwriting(text: "\u{2192} you were here", size: 12, color: Palette.pencil, scales: true).lineLimit(1) }
+                    }
                     Spacer(minLength: 4)
-                    Handwriting(text: clip.length.counterText, size: 14, scales: true)
+                    Text(clip.length.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)
                 }
-                .padding(.trailing, 14)
-                .padding(.leading, 4)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
@@ -422,9 +491,45 @@ struct IndexCard: View {
                                 .accessibilityLabel("\(clip.hiddenMoments) marked moments are outside the trimmed scene")
                         }
                     }
-                    .padding(.leading, 40)
+                    .padding(.leading, 92)
                 }
             }
         }
+    }
+}
+
+/// A big transport key: brushed aluminium with dark printing, or the same in black.
+struct MetalKey: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    var dark = false
+    var height: CGFloat = 52
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        configuration.label
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(dark ? Palette.white : Color(white: 0.10))
+            .padding(.horizontal, 12)
+            .frame(minWidth: height, minHeight: height)
+            .background {
+                shape.fill(dark ? Color(white: 0.15) : Color(white: 0.82))
+                    .overlay {
+                        if let skin = Skin.image("deck_face") {
+                            Image(uiImage: skin).resizable().scaledToFill()
+                                .opacity(dark ? 0.16 : 0.9)
+                        }
+                    }
+                    .overlay(LinearGradient(colors: dark ? [.white.opacity(0.10), .clear, .black.opacity(0.35)]
+                                            : [.white.opacity(0.55), .white.opacity(0.1), .black.opacity(0.12)], startPoint: .top, endPoint: .bottom))
+                    .clipShape(shape)
+                    .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.28 : 0.9), .black.opacity(0.45)],
+                                                               startPoint: .top, endPoint: .bottom), lineWidth: 1))
+                    .shadow(color: .black.opacity(configuration.isPressed ? 0.3 : 0.6), radius: configuration.isPressed ? 1 : 5, y: configuration.isPressed ? 1 : 4)
+            }
+            .brightness(configuration.isPressed ? -0.07 : 0)
+            .offset(y: configuration.isPressed ? 2 : 0)
+            .opacity(enabled ? 1 : 0.4)
+            .animation(.easeOut(duration: 0.08), value: configuration.isPressed)
+            .contentShape(Rectangle())
     }
 }

@@ -49,7 +49,8 @@ final class ScreenTests: LibraryCase {
         }
         let ids = l.clips.map(\.id)
         l.toggleMoment(ids[0], at: 0.5)
-        for (f, label, n) in [(TapeFormat.vhsc, "Pancakes", 3), (.vhsc, "Dog & sprinkler", 2), (.hi8, "July", 4), (.minidv, "", 1)] {
+        for (f, label, n) in [(TapeFormat.vhsc, "Pancakes", 3), (.vhsc, "Dog & sprinkler", 2), (.hi8, "July", 4), (.minidv, "", 1),
+                              (.vhsc, "Block tower", 4), (.vhsc, "Summer '96", 6), (.vhsc, "Backyard", 1), (.hi8, "Nap time", 4), (.minidv, "Mixing bowl", 5)] {
             var t = l.newDraft(with: Set(ids.prefix(n)), format: f)
             t.format = f
             t.label = label
@@ -101,6 +102,7 @@ final class ScreenTests: LibraryCase {
         try await shoot("detail", library: l, cam: cam,
                         ZStack { ShelfBack(); TapeDetail(tape: shelf, close: {}, play: { _, _ in }, canPlay: true) })
         try await shoot("editor", library: l, cam: cam, TapeEditor(tapeID: draft.id))
+        try await shoot("trim", library: l, cam: cam, sizes: ["small", "phone", "side"], TapeEditor(tapeID: draft.id, trimFirst: draft.clips.last?.id))
         try await shoot("screening", library: l, cam: cam, Screening(tape: shelf, television: { _ in }))
         try await shoot("tv", library: l, cam: cam, TVView(tape: shelf, plain: { _ in }))
         try await shoot("bag", library: l, cam: cam, CameraBag())

@@ -231,6 +231,7 @@ private final class LookLinkTarget: NSObject {
 /// The clip playing with its look, and its transport under it.
 struct LookPlayerView: View {
     let player: LookPlayer
+    var transport = true
 
     var body: some View {
         VStack(spacing: 8) {
@@ -260,7 +261,7 @@ struct LookPlayerView: View {
             .accessibilityValue(player.playing ? "Playing" : "Paused")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { player.toggle() }
-            HStack(spacing: 12) {
+            if transport { HStack(spacing: 12) {
                 Button { player.toggle() } label: {
                     Image(systemName: player.playing ? "pause.fill" : "play.fill")
                         .frame(width: 44, height: 44)
@@ -273,7 +274,7 @@ struct LookPlayerView: View {
                 Text(player.position.counterText)
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-            }
+            } }
         }
     }
 }

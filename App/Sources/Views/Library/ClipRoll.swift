@@ -14,12 +14,20 @@ enum Thumbnails {
         return clip.file + "|" + String(h.finalize())
     }
 
-    static func cached(_ clip: Clip) -> UIImage? {
-        cache.object(forKey: key(clip) as NSString)
+    /// `at`: seconds into the video itself; nil for the scene's own still.
+    private static func key(_ clip: Clip, at: Double?) -> NSString {
+        guard let at else { return key(clip) as NSString }
+        var h = Hasher()
+        h.combine(clip.currentLook)
+        return "\(clip.file)|\(h.finalize())@\(Int(at * 10))" as NSString
     }
 
-    static func image(for clip: Clip, url: URL) async -> UIImage? {
-        let key = key(clip) as NSString
+    static func cached(_ clip: Clip, at: Double? = nil) -> UIImage? {
+        cache.object(forKey: key(clip, at: at))
+    }
+
+    static func image(for clip: Clip, url: URL, at: Double? = nil) async -> UIImage? {
+        let key = key(clip, at: at)
         if let img = cache.object(forKey: key) { return img }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -27,7 +35,7 @@ enum Thumbnails {
         gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
-        guard let cg = try? await gen.image(at: CMTime(seconds: clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)).image else { return nil }
+        guard let cg = try? await gen.image(at: CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)).image else { return nil }
         let img: UIImage?
         if clip.original != nil {
             let look = clip.currentLook, date = clip.recordedAt
@@ -49,6 +57,8 @@ enum Thumbnails {
 struct ClipThumbnail: View {
     @Environment(TapeLibrary.self) var library
     let clip: Clip
+    /// A frame from further in (seconds into the video itself).
+    var at: Double?
     @State private var image: UIImage?
 
     var body: some View {
@@ -59,9 +69,12 @@ struct ClipThumbnail: View {
             }
         }
         .clipped()
-        .task(id: Thumbnails.key(clip)) {
-            image = Thumbnails.cached(clip)
-            if image == nil { image = await Thumbnails.image(for: clip, url: library.url(of: clip)) }
+        .task(id: Thumbnails.key(clip) + String(Int((at ?? -1) * 10))) {
+            if let had = Thumbnails.cached(clip, at: at) {
+                image = had
+            } else if let made = await Thumbnails.image(for: clip, url: library.url(of: clip), at: at), !Task.isCancelled {
+                image = made
+            }
         }
     }
 }

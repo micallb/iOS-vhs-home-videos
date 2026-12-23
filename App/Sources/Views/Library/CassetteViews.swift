@@ -31,10 +31,10 @@ struct CassetteSpine: View {
 
     static func size(_ f: TapeFormat) -> CGSize {
         switch f {
-        case .vhsc: return CGSize(width: 34, height: 118)
-        case .hi8: return CGSize(width: 26, height: 106)
-        case .minidv: return CGSize(width: 22, height: 84)
-        case .pocket: return CGSize(width: 24, height: 34)
+        case .vhsc: return CGSize(width: 46, height: 160)
+        case .hi8: return CGSize(width: 36, height: 147)
+        case .minidv: return CGSize(width: 32, height: 122)
+        case .pocket: return CGSize(width: 48, height: 64)
         }
     }
 
@@ -48,7 +48,7 @@ struct CassetteSpine: View {
             ZStack(alignment: .topLeading) {
                 ZStack {
                     CassetteStyle.labelPaper(tape.format).grain(0.08, blend: .multiply)
-                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.55, 14))
+                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.58, 19))
                         .lineLimit(1)
                         .frame(width: r.height * 0.92)
                         .rotationEffect(.degrees(-90))

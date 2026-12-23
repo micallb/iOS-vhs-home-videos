@@ -157,7 +157,7 @@ private struct ShelfPeek: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 16)
-                .offset(y: 70)
+                .offset(y: 108)
                 WoodPlank()
                     .frame(height: 14)
                     .offset(y: -geo.size.height + 14)

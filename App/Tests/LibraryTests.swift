@@ -289,4 +289,22 @@ final class LibraryTests: LibraryCase {
             XCTAssertTrue(m.controls.contains(.record) && m.controls.contains(.menu), m.id)
         }
     }
+
+    /// The strip and the tape agree about where everything is.
+    func testTheCuttingStripKeepsTimeAndPlace() {
+        func c(_ s: Double) -> Clip { Clip(file: UUID().uuidString, duration: s, recordedAt: date(1)) }
+        let clips = [c(3), c(600), c(0.5), c(20)]
+        let m = StripMap(clips)
+        for t in [0, 1.5, 2.99, 3, 300, 602.9, 603, 603.3, 610, 623.5] {
+            XCTAssertEqual(m.time(at: m.x(at: t)), t, accuracy: 0.01)
+        }
+        XCTAssertEqual(m.x(at: 0), 0)
+        XCTAssertEqual(m.x(at: 9999), m.width)
+        XCTAssertTrue(m.blocks.allSatisfy { $0.width >= 72 && $0.width <= 262 })
+        XCTAssertEqual(StripMap([]).time(at: 50), 0)
+        // Held where it is, it stays; carried past the ends, it goes to the ends.
+        for (i, b) in m.blocks.enumerated() { XCTAssertEqual(m.place(for: b.id, middle: b.x + b.width / 2), i) }
+        XCTAssertEqual(m.place(for: clips[3].id, middle: -40), 0)
+        XCTAssertEqual(m.place(for: clips[0].id, middle: m.width + 40), 3)
+    }
 }
