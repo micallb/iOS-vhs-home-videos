@@ -26,7 +26,7 @@ struct CameraBag: View {
     private var page: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 26) {
-                SameScene(format: cam.format)
+                SameScene(format: cam.format).frame(maxWidth: 560)
                 ForEach(TapeFormat.allCases) { f in
                     VStack(alignment: .leading, spacing: 10) {
                         Text(f == .pocket ? "Pocket cameras" : f.legend)

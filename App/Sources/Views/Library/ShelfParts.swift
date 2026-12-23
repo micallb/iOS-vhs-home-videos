@@ -70,7 +70,8 @@ struct ShelfRow: View {
 /// The shelf's back panel.
 struct ShelfBack: View {
     var body: some View {
-        Group {
+        // Laid over a clear colour: a filling picture would push out whatever it's behind.
+        Color.clear.overlay {
             if let skin = Skin.image("shelf_back") {
                 Image(uiImage: skin).resizable().scaledToFill()
             } else {

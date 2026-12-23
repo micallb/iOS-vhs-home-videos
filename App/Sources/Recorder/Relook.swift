@@ -112,6 +112,7 @@ enum Relook {
         // Picture
         group.enter()
         let vq = DispatchQueue(label: "homegrain.relook.video")
+        let aq = DispatchQueue(label: "homegrain.relook.audio")
         videoIn.requestMediaDataWhenReady(on: vq) {
             while videoIn.isReadyForMoreMediaData, !state.videoDone {
                 if stop.isSet { state.fail() }
@@ -142,6 +143,7 @@ enum Relook {
                     state.fail()
                     continue
                 }
+                state.moved()
                 if until > from { progress(max(0, min((s - from) / (until - from), 1))) }
             }
         }
@@ -150,7 +152,6 @@ enum Relook {
         if let audioOut, let audioIn {
             group.enter()
             let fx = CamcorderAudio()
-            let aq = DispatchQueue(label: "homegrain.relook.audio")
             audioIn.requestMediaDataWhenReady(on: aq) {
                 while audioIn.isReadyForMoreMediaData, !state.audioDone {
                     guard !state.broken, let sample = audioOut.copyNextSampleBuffer() else {
@@ -160,14 +161,37 @@ enum Relook {
                         return
                     }
                     let sound = look.format == nil ? sample : (fx.process(sample, format: format) ?? sample)
-                    if !audioIn.append(sound) {
-                        state.fail()
-                    }
+                    if audioIn.append(sound) { state.moved() } else { state.fail() }
                 }
             }
         }
 
-        group.wait()
+        // An input whose writer has failed is never asked for more, so waiting on the inputs
+        // alone could be for ever. Watch the work instead, and give up on it if it fails, is
+        // stopped, or stands still. (Counted in turns, not time: a phone asleep isn't a stall.)
+        var seen = -1, still = 0
+        while group.wait(timeout: .now() + 0.25) == .timedOut {
+            let n = state.count
+            still = n == seen ? still + 1 : 0
+            seen = n
+            guard state.broken || stop.isSet || writer.status != .writing || still >= 80 else { continue }
+            if !stop.isSet {
+                NSLog("Relook gave up after %d buffers: reader %d %@, writer %d %@, picture ready %d done %d, sound ready %d done %d", n,
+                      reader.status.rawValue, String(describing: reader.error), writer.status.rawValue, String(describing: writer.error),
+                      videoIn.isReadyForMoreMediaData ? 1 : 0, state.videoDone ? 1 : 0,
+                      audioIn?.isReadyForMoreMediaData == true ? 1 : 0, state.audioDone ? 1 : 0)
+            }
+            state.fail()
+            reader.cancelReading()
+            // On each input's own queue, so nothing is still being appended after this.
+            vq.sync {
+                if !state.videoDone { state.videoDone = true; group.leave() }
+            }
+            aq.sync {
+                if audioIn != nil, !state.audioDone { state.audioDone = true; group.leave() }
+            }
+            break
+        }
         if state.broken || stop.isSet || reader.status == .failed || writer.status == .failed {
             reader.cancelReading()
             writer.cancelWriting()
@@ -210,6 +234,7 @@ private final class RelookState: @unchecked Sendable {
     private let lock = NSLock()
     private var failed = false
     private var pending: CMSampleBuffer?
+    private var done = 0
     var videoDone = false
     var audioDone = false
 
@@ -222,6 +247,16 @@ private final class RelookState: @unchecked Sendable {
 
     func fail() {
         lock.lock(); failed = true; lock.unlock()
+    }
+
+    /// Buffers written so far, picture and sound.
+    var count: Int {
+        lock.lock(); defer { lock.unlock() }
+        return done
+    }
+
+    func moved() {
+        lock.lock(); done += 1; lock.unlock()
     }
 
     func takePending() -> CMSampleBuffer? {

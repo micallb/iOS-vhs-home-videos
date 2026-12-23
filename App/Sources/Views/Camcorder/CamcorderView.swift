@@ -206,6 +206,14 @@ struct ControlPanel: View {
         }
     }
 
+    @ViewBuilder private var top: some View {
+        HStack(spacing: 14) {
+            StartStopButton()
+            ZoomRocker(vertical: true, showMenu: showMenu, askDelete: askDelete)
+        }
+        FormatSelector(vertical: false)
+    }
+
     @ViewBuilder private var camcorderControls: some View {
         let extra = cam.machine.controls.filter { !Self.onBody.contains($0) }
         let keys = ForEach(extra, id: \.self) { c in
@@ -214,15 +222,22 @@ struct ControlPanel: View {
             }
         }
         if vertical {
-            VStack(spacing: 14) {
-                HStack(spacing: 14) {
-                    StartStopButton()
-                    ZoomRocker(vertical: true, showMenu: showMenu, askDelete: askDelete)
+            // A phone on its side is short: there the tape door sits beside the keys.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 14) {
+                    top
+                    TapeDoor()
+                    Spacer(minLength: 0)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
                 }
-                FormatSelector(vertical: false)
-                if cam.format != .pocket { TapeDoor() }
-                Spacer(minLength: 0)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
+                VStack(spacing: 10) {
+                    top
+                    Spacer(minLength: 0)
+                    HStack(spacing: 12) {
+                        TapeDoor()
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
+                    }
+                }
             }
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)

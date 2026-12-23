@@ -43,6 +43,9 @@ struct FullFinder: View {
     private func tall(_ size: CGSize) -> some View {
         let span: CGFloat = 168
         let h = max(size.height - span - 48, 1), w = min(size.width - 12, h * 4 / 3)
+        // The narrowest phones (320 points) need the row of keys closer together.
+        let snug = size.width < 370
+        let side: CGFloat = snug ? 46 : 54
         return VStack(spacing: 0) {
             HStack {
                 if cam.passing { doneKey } else { bagKey }
@@ -59,13 +62,13 @@ struct FullFinder: View {
                 HStack(spacing: 0) {
                     if cam.passing { Color.clear.frame(width: 58, height: 58) } else { RollThumb() }
                     Spacer(minLength: 4)
-                    zoomKey(.zoomOut)
-                    recordKey.padding(.horizontal, 12)
-                    zoomKey(.zoomIn)
+                    key(.zoomOut, side)
+                    recordKey.padding(.horizontal, snug ? 5 : 12)
+                    key(.zoomIn, side)
                     Spacer(minLength: 4)
-                    if cam.passing { Color.clear.frame(width: 58, height: 58) } else { menuKey }
+                    if cam.passing { Color.clear.frame(width: 58, height: 58) } else { key(.menu, snug ? 50 : 58) }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, snug ? 8 : 16)
                 .frame(height: 92)
             }
             .padding(.vertical, 11)

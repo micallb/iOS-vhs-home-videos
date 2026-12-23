@@ -57,6 +57,13 @@ final class ScreenTests: LibraryCase {
             l.finish(t.id)
         }
         _ = l.newDraft(with: Set(ids.suffix(3)), format: .vhsc)
+        // Every still made up front: the simulator is slow at the first of them.
+        for c in l.clips + l.tapes.flatMap(\.clips) {
+            let t = Date()
+            let made = await Thumbnails.image(for: c, url: l.url(of: c))
+            print("Still made in \(Date().timeIntervalSince(t)) s")
+            XCTAssertNotNil(made, "a still of \(c.file)")
+        }
         return l
     }
 

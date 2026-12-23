@@ -28,6 +28,7 @@ env:
 jobs:
   test:
     runs-on: xcode-27
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -65,7 +66,8 @@ jobs:
           [ -n "$UDID" ] || { echo "error: no iPhone simulator on this runner"; exit 1; }
           xcodebuild test -project Homegrain.xcodeproj -scheme Homegrain -configuration Debug \
             -destination "id=$UDID" -only-testing:HomegrainTests/${{ matrix.suite }} -derivedDataPath build-test CODE_SIGN_IDENTITY="-" \
-            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|TEST (SUCCEEDED|FAILED)" || true
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|Relook gave up|Still made|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build.log
 
       - name: Screens for looking over

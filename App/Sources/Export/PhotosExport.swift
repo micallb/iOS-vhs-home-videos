@@ -51,6 +51,10 @@ enum MovieMaker {
     static func movie(of tape: Tape, library: TapeLibrary, stop: StopFlag = StopFlag(),
                       progress: @escaping (Double) -> Void = { _ in }) async throws -> Made {
         guard let first = tape.clips.first else { throw Failure.missing }
+        // Said before any work is done, not after half the tape.
+        for clip in tape.clips where library.originalURL(of: clip) == nil {
+            guard FileManager.default.fileExists(atPath: library.url(of: clip, on: tape).path) else { throw Failure.missing }
+        }
         try room(for: tape.running * 2)
         let total = max(tape.running, 0.1)
         var done = 0.0

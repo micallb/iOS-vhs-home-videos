@@ -502,9 +502,14 @@ private struct PhotoDeck: View {
                 if let r = CGRect(fractions: photos.layout.screen, in: box) {
                     // the fluorescent display behind its smoked window
                     let glow = Color(red: 0.45, green: 1, blue: 0.9)
-                    HStack(spacing: r.height * 0.3) {
-                        PixelText(mode, dot: max(1, r.height * 0.07), color: glow, shadow: false)
-                        PixelText(tv.position.counterText, dot: max(1.1, r.height * 0.085), color: glow, shadow: false)
+                    let time = tv.position.counterText
+                    // As tall as the window allows, and never wider than it.
+                    let across = CGFloat(PixelFont.layout([mode], alignRight: false).cols + 1) * 0.82
+                        + CGFloat(PixelFont.layout([time], alignRight: false).cols + 1) + 3.5
+                    let dot = min(r.height * 0.085, r.width * 0.9 / max(across, 1))
+                    HStack(spacing: dot * 3.5) {
+                        PixelText(mode, dot: dot * 0.82, color: glow, shadow: false)
+                        PixelText(time, dot: dot, color: glow, shadow: false)
                     }
                     .shadow(color: Color(red: 0.3, green: 1, blue: 0.85).opacity(0.8), radius: 3)
                     .frame(width: r.width, height: r.height)
