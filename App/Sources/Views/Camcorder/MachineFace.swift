@@ -104,6 +104,26 @@ struct MachinePhotos {
         return slot.height >= minKey && slot.width / n >= minKey
     }
 
+    /// A finger-sized place to press around each key (44 points where there's room), never
+    /// reaching past halfway to its neighbours.
+    static func touchRects(_ keys: [CGRect], min side: CGFloat = 44) -> [CGRect] {
+        keys.enumerated().map { i, k in
+            var r = k.insetBy(dx: -max(side - k.width, 0) / 2, dy: -max(side - k.height, 0) / 2)
+            for (j, o) in keys.enumerated() where j != i {
+                let gapX = max(o.minX - k.maxX, k.minX - o.maxX), gapY = max(o.minY - k.maxY, k.minY - o.maxY)
+                // Side by side or one over the other: whichever way they're further apart.
+                if gapX >= gapY {
+                    if o.midX > k.midX { r.size.width = Swift.min(r.maxX, (k.maxX + o.minX) / 2) - r.minX }
+                    else { let x = max(r.minX, (o.maxX + k.minX) / 2); r = CGRect(x: x, y: r.minY, width: r.maxX - x, height: r.height) }
+                } else {
+                    if o.midY > k.midY { r.size.height = Swift.min(r.maxY, (k.maxY + o.minY) / 2) - r.minY }
+                    else { let y = max(r.minY, (o.maxY + k.minY) / 2); r = CGRect(x: r.minX, y: y, width: r.width, height: r.maxY - y) }
+                }
+            }
+            return r.union(k)
+        }
+    }
+
     private static let crops = NSCache<NSString, UIImage>()
 
     /// One key cut out of the strip photo.
@@ -213,10 +233,12 @@ struct MachineFace: View {
             let sa = CGFloat(l.size[0] / l.size[1])
             let sw = min(slot.width, slot.height * sa), sh = sw / max(sa, 0.01)
             let strip = CGRect(x: slot.midX - sw / 2, y: slot.midY - sh / 2, width: sw, height: sh)
+            let rects = l.keys.compactMap { CGRect(fractions: $0, in: strip) }
+            let touch = MachinePhotos.touchRects(rects)
             ForEach(Array(controls.enumerated()), id: \.offset) { i, c in
-                if i < l.keys.count, let r = CGRect(fractions: l.keys[i], in: strip), let img = photos.key(i) {
+                if rects.count == l.keys.count, i < rects.count, let img = photos.key(i) {
                     // Small keys still get a finger-sized place to press.
-                    let tw = max(r.width, 30), th = max(r.height, 36)
+                    let r = rects[i], t = touch[i]
                     ControlKey(control: c, showMenu: showMenu, askDelete: askDelete) { down in
                         Image(uiImage: img)
                             .resizable()
@@ -225,10 +247,11 @@ struct MachineFace: View {
                             .scaleEffect(down ? 0.97 : 1)
                             .offset(y: down ? 1.5 : 0)
                             .shadow(color: .black.opacity(down ? 0.2 : 0.5), radius: down ? 1 : 2.5, y: down ? 0.5 : 2)
-                            .frame(width: tw, height: th)
+                            .offset(x: r.midX - t.midX, y: r.midY - t.midY)
+                            .frame(width: t.width, height: t.height)
                     }
-                    .frame(width: tw, height: th)
-                    .offset(x: r.midX - tw / 2, y: r.midY - th / 2)
+                    .frame(width: t.width, height: t.height)
+                    .offset(x: t.minX, y: t.minY)
                 }
             }
         } else {
@@ -326,6 +349,7 @@ struct ControlKey<Content: View>: View {
         case .night: return cam.night ? "On" : "Off"
         case .fade: return cam.fader == .armed ? "Armed" : ""
         case .selfie: return cam.position == .front ? "Facing you" : ""
+        case .light: return cam.light ? "On" : "Off"
         default: return ""
         }
     }
@@ -359,10 +383,11 @@ struct ControlKey<Content: View>: View {
         case .record: cam.pressStartStop()
         case .date: cam.dateStamp.toggle()
         case .selfie: cam.flipCamera()
-        case .eject: cam.openShelf()
+        case .eject: cam.openShelf(.tapes)
         case .play: cam.pressPlay()
         case .menu: showMenu()
         case .night: cam.toggleNight()
+        case .light: cam.toggleLight()
         case .fade: cam.toggleFader()
         case .trash:
             if cam.lastScene != nil { askDelete() } else { cam.flash("NO VIDEOS") }
@@ -376,12 +401,14 @@ struct ControlKey<Content: View>: View {
 struct PhotoKeyButton: View {
     let image: UIImage
     let rect: CGRect
+    /// Where it can be pressed; nil is just around the key.
+    var touch: CGRect?
     var latched = false
     let label: String
     let action: () -> Void
 
     var body: some View {
-        let tw = max(rect.width, 30), th = max(rect.height, 36)
+        let t = touch ?? MachinePhotos.touchRects([rect])[0]
         Button(action: action) {
             Image(uiImage: image)
                 .resizable()
@@ -389,13 +416,14 @@ struct PhotoKeyButton: View {
                 .brightness(latched ? -0.07 : 0)
                 .offset(y: latched ? 1.5 : 0)
                 .shadow(color: .black.opacity(latched ? 0.2 : 0.5), radius: latched ? 1 : 2.5, y: latched ? 0.5 : 2)
-                .frame(width: tw, height: th)
+                .offset(x: rect.midX - t.midX, y: rect.midY - t.midY)
+                .frame(width: t.width, height: t.height)
                 .contentShape(Rectangle())
                 .animation(.easeOut(duration: 0.1), value: latched)
         }
         .buttonStyle(KeyPress())
-        .frame(width: tw, height: th)
-        .offset(x: rect.midX - tw / 2, y: rect.midY - th / 2)
+        .frame(width: t.width, height: t.height)
+        .offset(x: t.minX, y: t.minY)
         .accessibilityLabel(label)
         .accessibilityAddTraits(latched ? .isSelected : [])
     }

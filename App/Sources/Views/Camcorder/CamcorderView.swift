@@ -21,7 +21,7 @@ struct CamcorderView: View {
                    photos.keysUsable(in: size, controls: cam.machine.controls.count) {
                     VStack(spacing: 6) {
                         if size.height > size.width * 1.75 {
-                            Nameplate(onBody: false).padding(.top, 4)
+                            BagButton { Nameplate(onBody: false) }.padding(.top, 4)
                         }
                         MachineFace(photos: photos, machine: cam.machine, showMenu: showMenu, askDelete: { confirmDelete = true },
                                     lookThrough: lookThrough)
@@ -36,14 +36,14 @@ struct CamcorderView: View {
                                 MachineScreen().frame(width: max(panelW, 1)).contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 VStack(spacing: 8) {
                                     ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
-                                    Nameplate()
+                                    BagButton { Nameplate() }
                                 }
                             }
                         } else {
                             VStack(spacing: pad) {
                                 MachineScreen().contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
-                                Nameplate()
+                                BagButton { Nameplate() }
                             }
                         }
                     }
@@ -332,7 +332,7 @@ struct TapeDoor: View {
         let tape = Tape(format: cam.format, minutes: cam.format.tapeLengths.first ?? 60, shell: 0)
         Button {
             if settings.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-            cam.openShelf()
+            cam.openShelf(.tapes)
         } label: {
             VStack(spacing: 6) {
                 Text("EJECT \u{25B2}")
@@ -513,6 +513,8 @@ struct RubberButton: View {
     var body: some View {
         Button(action: action) {
             RubberKey(legend: legend, lit: lit)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(KeyPress())
         .accessibilityLabel(legend.capitalized)
@@ -565,6 +567,7 @@ extension Camcorder {
         switch c {
         case .date: return dateStamp
         case .selfie: return position == .front
+        case .light: return light
         case .night: return night
         case .fade: return fader != .off
         default: return nil

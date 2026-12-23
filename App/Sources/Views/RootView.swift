@@ -32,7 +32,7 @@ struct RootView: View {
                         CamcorderView(showMenu: { showMenu = true }, lookThrough: { setFinder(true) })
                             .padding(.horizontal, 8)
                             .padding(.top, 8)
-                        ShelfPeek { showShelf = true }
+                        ShelfPeek { cam.openShelf(.tapes) }
                             .frame(height: geo.size.width > geo.size.height ? 0 : 74)
                             .opacity(geo.size.width > geo.size.height ? 0 : 1)
                     }
@@ -52,20 +52,18 @@ struct RootView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showMenu) { SettingsView() }
         .sheet(isPresented: $showShelf) {
-            ShelfView()
+            LibraryView(camera: { showShelf = false })
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .presentationBackground(.black)
+                .presentationBackground(Palette.charcoal)
         }
-        .fullScreenCover(item: $playing) { r in
-            TVView(tape: r.tape, startClip: r.clip)
-        }
+        .fullScreenCover(item: $playing) { PlaybackView(request: $0) }
         .onChange(of: cam.wantsPlay) { _, want in
             guard let tape = want else { return }
             cam.wantsPlay = nil
             showShelf = false
             // PLAY on the camcorder: its newest video first.
-            playing = PlayRequest(tape: tape, clip: tape.clips.last?.id)
+            playing = PlayRequest(tape: tape, clip: tape.clips.last?.id, television: true)
         }
         .onChange(of: cam.wantsShelf) { _, want in
             guard want else { return }
@@ -76,7 +74,10 @@ struct RootView: View {
             guard !poweredOn else { return }
             poweredOn = true
             updateOrientation()
-            await cam.powerOn()
+            MovieMaker.clearLeftovers()
+            Task { await library.recoverStrays() }
+            // Under test there's nobody to ask for the camera.
+            if NSClassFromString("XCTestCase") == nil { await cam.powerOn() }
         }
         .onAppear { if settings.motionLighting { light.start() } }
         .onChange(of: phase) { _, p in
@@ -120,7 +121,7 @@ private struct InnerLayout: View {
         let wide = size.width >= size.height * 0.95
         if wide {
             HStack(spacing: 0) {
-                ShelfView()
+                LibraryView()
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(14)
                     .frame(width: size.width * 0.44)
@@ -129,7 +130,7 @@ private struct InnerLayout: View {
             }
         } else {
             VStack(spacing: 0) {
-                ShelfView()
+                LibraryView()
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .padding(14)
                     .frame(height: size.height * 0.4)

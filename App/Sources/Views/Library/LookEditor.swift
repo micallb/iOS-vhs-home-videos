@@ -50,14 +50,11 @@ struct LookEditor: View {
     @State private var look = ClipLook()
     @State private var player = LookPlayer()
     @State private var ready = false
+    @State private var rested = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                LookPlayerView(player: player)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
+            PlayerOver(player: player) {
                 Form {
                     Section {
                         Picker("Look", selection: $look.format) {
@@ -85,7 +82,7 @@ struct LookEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Apply") {
-                        library.changeLook(clips.map(\.id), to: look)
+                        library.changeLook(clips.map(\.sourceID), to: look)
                         dismiss()
                     }
                     .disabled(!ready)
@@ -99,13 +96,15 @@ struct LookEditor: View {
             player.lookOverride = look
             ready = true
             // The camera rests while the clip plays, as it does for the TV.
-            cam.sleep()
+            cam.beginRest()
+            rested = true
             await player.load(Tape(format: first.format ?? .vhsc, minutes: 60, clips: [first]), library: library)
         }
         .onChange(of: look) { _, v in player.lookOverride = v }
         .onDisappear {
             player.stop()
-            cam.wake()
+            if rested { cam.endRest() }
+            rested = false
         }
     }
 }

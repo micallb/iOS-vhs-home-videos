@@ -1,4 +1,5 @@
 build/
+build-test/
 dist/
 *.xcodeproj
 App/Info.plist

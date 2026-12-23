@@ -14,6 +14,8 @@ final class TVPlayer {
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
     private(set) var loaded = false
+    /// None of the tape's videos could be found.
+    private(set) var failed = false
     /// The tube is warming up (or going dark).
     private(set) var powered = false
 
@@ -31,7 +33,7 @@ final class TVPlayer {
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     /// Lays each clip's look on its frames as they play.
     @ObservationIgnored private let looker = LookRenderer()
-    @ObservationIgnored private var segments: [TapeComposer.Segment] = []
+    private(set) var segments: [TapeComposer.Segment] = []
     @ObservationIgnored private var logs: [UUID: TakeLog] = [:]
 
     deinit {
@@ -40,7 +42,10 @@ final class TVPlayer {
     }
 
     func load(_ tape: Tape, library: TapeLibrary) async {
-        guard let built = await TapeComposer.build(tape, library: library) else { return }
+        guard let built = await TapeComposer.build(tape, library: library) else {
+            await MainActor.run { failed = true }
+            return
+        }
         let item = AVPlayerItem(asset: built.composition)
         let out = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
@@ -136,6 +141,22 @@ final class TVPlayer {
         seek(position)
     }
 
+    /// The scene under the heads.
+    var index: Int { segments.lastIndex { $0.start <= position + 0.001 } ?? 0 }
+
+    /// The deck's index search: straight to the start of a scene, a few seconds of grace
+    /// before "back" means the one before.
+    func skip(_ by: Int) {
+        guard loaded, segments.indices.contains(index) else { return }
+        let i = by < 0 && position - segments[index].start > 2 ? index : index + by
+        guard segments.indices.contains(i) else { return }
+        let was = mode
+        cue(segments[i].start)
+        if was == .rewind || was == .forward { play() }
+    }
+
+    func start(of clip: UUID) -> Double? { segments.first { $0.clip.id == clip }?.start }
+
     private func wind(_ m: Mode) {
         player.pause()
         player.isMuted = true
@@ -206,6 +227,8 @@ final class TVPlayer {
         } else if mode == .play {
             let t = CMTimeGetSeconds(player.currentTime())
             if t.isFinite { position = max(0, min(t, duration)) }
+            // Headphones pulled out, a call: the system paused it, so the deck shows PAUSE.
+            if player.rate == 0, position < duration - 0.3 { mode = .pause }
         }
 
         if let output {

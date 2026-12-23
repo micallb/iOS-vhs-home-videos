@@ -38,10 +38,46 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos
 
+      # Newer runner images leave the Metal compiler out of Xcode; the look shaders need it.
+      - name: Metal toolchain
+        run: xcrun metal --version >/dev/null 2>&1 || sudo xcodebuild -downloadComponent MetalToolchain
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
           xcodegen generate
+
+      - name: Test (simulator)
+        env:
+          TEST_RUNNER_SNAPSHOT_DIR: /tmp/homegrain-snapshots
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/homegrain-snapshots
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          c=[(k,x['name'],x['udid']) for k,v in d.items() if 'iOS' in k for x in v if x['name'].startswith('iPhone')]
+          c.sort(key=lambda t:[int(n) for n in t[0].split('iOS-')[1].split('-')])
+          print(c[-1][2] if c else '')")
+          [ -n "$UDID" ] || { echo "error: no iPhone simulator on this runner"; exit 1; }
+          xcodebuild test -project Homegrain.xcodeproj -scheme Homegrain -configuration Debug \
+            -destination "id=$UDID" -derivedDataPath build-test CODE_SIGN_IDENTITY="-" \
+            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build.log
+
+      - name: Screens for looking over
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Homegrain-screens
+          path: /tmp/homegrain-snapshots
+          if-no-files-found: ignore
+
+      - name: TEMP screens to log
+        if: always()
+        run: |
+          cd /tmp/homegrain-snapshots 2>/dev/null || exit 0
+          for f in *.jpg; do [ -f "$f" ] || continue; sips -Z 760 -s formatOptions 45 "$f" >/dev/null; echo "@@SHOT $f"; base64 -b 900 -i "$f"; done; echo "@@END"
 
       - name: Build (unsigned)
         run: |

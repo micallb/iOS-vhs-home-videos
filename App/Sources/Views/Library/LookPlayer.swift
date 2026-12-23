@@ -11,6 +11,14 @@ final class LookPlayer {
     private(set) var playing = false
     private(set) var position: Double = 0
     private(set) var duration: Double = 0
+    /// Nothing could be put on: its files are gone.
+    private(set) var failed = false
+    /// Round and round (judging a look); otherwise it stops at the end.
+    @ObservationIgnored var loops = true
+    /// Plays just this stretch, over and over, until it's cleared.
+    var again: ClosedRange<Double>? {
+        didSet { if let again, position < again.lowerBound || position > again.upperBound { seek(again.lowerBound) } }
+    }
     /// Where each clip sits on the timeline.
     private(set) var segments: [TapeComposer.Segment] = []
 
@@ -45,6 +53,7 @@ final class LookPlayer {
         guard let built = await TapeComposer.build(tape, library: library) else {
             await MainActor.run {
                 guard mine == loads else { return }
+                failed = !tape.clips.isEmpty
                 player.replaceCurrentItem(with: nil)
                 output = nil
                 segments = []
@@ -69,6 +78,7 @@ final class LookPlayer {
         await MainActor.run {
             // A newer tape went on while this one was being put together.
             guard mine == loads else { return }
+            failed = false
             self.logs = logs
             segments = built.segments
             soundTrack = built.audio
@@ -78,9 +88,7 @@ final class LookPlayer {
             updateSound()
             if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
             endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-                // Round again.
-                self?.player.seek(to: .zero)
-                if self?.playing == true { self?.player.play() }
+                self?.reachedEnd()
             }
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             try? AVAudioSession.sharedInstance().setActive(true)
@@ -90,8 +98,23 @@ final class LookPlayer {
         }
     }
 
+    private func reachedEnd() {
+        if let again {
+            seek(again.lowerBound)
+            player.play()
+        } else if loops {
+            // Round again.
+            player.seek(to: .zero)
+            if playing { player.play() }
+        } else {
+            playing = false
+            position = duration
+        }
+    }
+
     func play() {
         guard output != nil else { return }
+        if !loops, again == nil, position >= duration - 0.1 { seek(0) }
         player.play()
         playing = true
     }
@@ -159,6 +182,9 @@ final class LookPlayer {
         }
         let now = CMTimeGetSeconds(player.currentTime())
         if playing, now.isFinite { position = max(0, min(now, duration)) }
+        if playing, let again, now >= again.upperBound { seek(again.lowerBound) }
+        // Headphones pulled out, a call: the system paused it, so show it paused.
+        if playing, player.rate == 0, position < duration - 0.3 { playing = false }
     }
 
     private func draw(_ pb: CVPixelBuffer, at t: Double) {
@@ -167,6 +193,25 @@ final class LookPlayer {
         var input = look(for: clip).input(at: t - seg.start + clip.inPoint, recordedAt: clip.recordedAt, log: logs[clip.id])
         input.noHistory = !playing
         renderer.render(pb, input: input)
+    }
+}
+
+extension LookPlayer {
+    /// The scene playing, as its place on the tape.
+    var index: Int { segments.lastIndex { $0.start <= position + 0.001 } ?? 0 }
+    var segment: TapeComposer.Segment? { segments.indices.contains(index) ? segments[index] : nil }
+    /// How far into the scene's own video the picture is.
+    var videoSeconds: Double? { segment.map { min(max(position - $0.start, 0) + $0.clip.inPoint, $0.clip.outPoint) } }
+
+    /// To the start of this scene, or the one before if it's only just started.
+    func back() {
+        guard let s = segment else { return }
+        if position - s.start > 2 || index == 0 { seek(s.start) } else { seek(segments[index - 1].start) }
+    }
+
+    func skip() {
+        guard index + 1 < segments.count else { return }
+        seek(segments[index + 1].start)
     }
 }
 
@@ -192,7 +237,13 @@ struct LookPlayerView: View {
             ZStack {
                 Color.black
                 ViewfinderScreen(renderer: player.renderer)
-                if !player.playing {
+                if player.failed {
+                    Text("This video isn't on this iPhone any more.")
+                        .font(.callout)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .multilineTextAlignment(.center)
+                        .padding()
+                } else if !player.playing {
                     Image(systemName: "play.fill")
                         .font(.system(size: 34, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.9))
@@ -212,7 +263,8 @@ struct LookPlayerView: View {
             HStack(spacing: 12) {
                 Button { player.toggle() } label: {
                     Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                        .frame(width: 28, height: 28)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(player.playing ? "Pause" : "Play")
                 Slider(value: Binding(get: { player.position }, set: { player.seek($0) }),

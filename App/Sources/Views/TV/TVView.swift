@@ -5,6 +5,10 @@ import UIKit
 struct TVView: View {
     let tape: Tape
     var startClip: UUID?
+    /// Seconds into the tape to start at, when no scene was asked for.
+    var startAt: Double = 0
+    /// Turn to the plain picture, from here.
+    var plain: ((Double) -> Void)?
     @Environment(\.dismiss) var dismiss
     @Environment(TapeLibrary.self) var library
     @Environment(Camcorder.self) var cam
@@ -13,14 +17,17 @@ struct TVView: View {
     @State private var closing = false
     @State private var osd: String?
     @State private var osdToken = 0
+    @State private var rested = false
+    @State private var export: ExportRequest?
 
     var body: some View {
         GeometryReader { geo in
             let landscape = geo.size.width > geo.size.height
             let deckH: CGFloat = landscape ? 118 : 150
-            let availH = max(geo.size.height - deckH - 40, 100)
+            let availH = max(geo.size.height - deckH - 40 - (landscape ? 0 : 52), 100)
             let tvW = min(geo.size.width - 24, availH * 1.18)
             VStack(spacing: 14) {
+                if !landscape { bar(landscape: false) }
                 Spacer(minLength: 0)
                 TVSet(tv: tv, osd: osd, closePower: close)
                     .frame(width: max(tvW, 100), height: max(tvW / 1.18, 85))
@@ -29,24 +36,89 @@ struct TVView: View {
                 Spacer(minLength: 0)
             }
             .frame(width: geo.size.width, height: geo.size.height)
+            .overlay { if landscape { bar(landscape: true) } }
         }
         .background(Backdrop())
+        .sheet(item: $export) { ExportSheet(request: $0) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .task {
-            cam.sleep()
+            guard !rested else { return }
+            rested = true
+            cam.beginRest()
             tv.powerOn()
             await tv.load(tape, library: library)
-            if let startClip, let i = tape.clips.firstIndex(where: { $0.id == startClip }) {
-                tv.cue(tape.clips[..<i].reduce(0.0) { $0 + $1.length })
+            guard !tv.failed else {
+                osd = "NO TAPE"
+                return
+            }
+            if let startClip, let t = tv.start(of: startClip) {
+                tv.cue(t + startAt)
+            } else if startAt > 0 {
+                tv.cue(startAt)
             }
             tv.play()
             show("PLAY")
         }
         .onDisappear {
+            library.leave(tape.id, at: tv.position)
             tv.stop()
-            cam.wake()
+            if rested { cam.endRest() }
+            rested = false
         }
+    }
+
+    /// Scene by scene, and the ways off the television. In landscape they sit either side
+    /// of the set; upright, above it.
+    private func bar(landscape: Bool) -> some View {
+        let many = tape.clips.count > 1
+        let scenes = HStack(spacing: 4) {
+            if many {
+                Button { skip(-1) } label: { Image(systemName: "backward.end.fill") }
+                    .accessibilityLabel("Previous scene")
+                Text("\(min(tv.index + 1, tape.clips.count)) / \(tape.clips.count)")
+                    .font(.footnote.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Palette.white)
+                    .accessibilityLabel("Scene \(min(tv.index + 1, tape.clips.count)) of \(tape.clips.count)")
+                Button { skip(1) } label: { Image(systemName: "forward.end.fill") }
+                    .accessibilityLabel("Next scene")
+            }
+        }
+        let ways = Group {
+            Button {
+                tv.pause()
+                export = .tape(tape)
+            } label: { Image(systemName: "square.and.arrow.up") }
+                .accessibilityLabel("Save or share")
+            if let plain {
+                Button {
+                    let at = tv.position
+                    tv.stop()
+                    plain(at)
+                } label: { Image(systemName: "rectangle.inset.filled") }
+                    .accessibilityLabel("Just the picture, without the television")
+            }
+        }
+        return Group {
+            if landscape {
+                HStack(alignment: .top) {
+                    VStack(spacing: 2) { scenes }
+                    Spacer()
+                    VStack(spacing: 2) { ways }
+                }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .padding(.horizontal, 10)
+                .padding(.top, 8)
+            } else {
+                HStack { scenes; Spacer(); ways }.padding(.horizontal, 12).frame(height: 44)
+            }
+        }
+        .buttonStyle(PlateButton())
+    }
+
+    private func skip(_ by: Int) {
+        if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+        tv.skip(by)
     }
 
     private func act(_ key: DeckKey.Kind) {
@@ -450,9 +522,10 @@ private struct PhotoDeck: View {
                     .offset(x: box.minX, y: box.minY)
                     .allowsHitTesting(false)
                 if let rects = photos.keyRects(in: box), rects.count == kinds.count {
+                    let touch = MachinePhotos.touchRects(rects)
                     ForEach(Array(kinds.enumerated()), id: \.offset) { i, k in
                         if let img = photos.key(i) {
-                            PhotoKeyButton(image: img, rect: rects[i], latched: latched(k), label: DeckKey.spokenName(k)) { act(k) }
+                            PhotoKeyButton(image: img, rect: rects[i], touch: touch[i], latched: latched(k), label: DeckKey.spokenName(k)) { act(k) }
                         }
                     }
                 } else if let slot = CGRect(fractions: photos.layout.keys, in: box) {

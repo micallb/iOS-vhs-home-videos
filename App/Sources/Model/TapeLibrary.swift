@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 
@@ -11,7 +12,20 @@ final class TapeLibrary {
     /// Tapes made up from clips, newest first.
     private(set) var tapes: [Tape] = []
 
+    /// The last write of the library didn't go through (usually a full phone).
+    private(set) var saveFailed = false
+    /// Videos found without an entry when the app opened, and put back in the camera.
+    private(set) var recovered = 0
+    /// Files left behind that don't open as video. They're kept, never deleted.
+    private(set) var unreadable = 0
+    /// An index file was damaged: it was set aside, and what could be read was kept.
+    private(set) var indexWasDamaged = false
+
+    /// Somewhere else to keep everything, for tests.
+    static var rootOverride: URL?
+
     static var root: URL {
+        if let rootOverride { return rootOverride }
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         return docs
@@ -28,17 +42,115 @@ final class TapeLibrary {
     }
 
     init() {
-        if let data = try? Data(contentsOf: Self.indexURL),
-           let list = try? JSONDecoder().decode([Tape].self, from: data) {
-            tapes = list
+        let tapesFile: Stored<Tape> = Self.read(Self.indexURL)
+        let clipsFile: Stored<Clip> = Self.read(Self.clipsURL)
+        tapes = tapesFile.items
+        clips = clipsFile.items
+        indexWasDamaged = tapesFile.damaged || clipsFile.damaged
+        if clipsFile.damaged {
+            // Whatever the tapes still hold goes back in the camera; the rest is found by
+            // its files. Never the old migration: that's for libraries without a roll.
+            for c in tapes.flatMap(\.clips) where !clips.contains(where: { $0.id == c.sourceID }) {
+                var whole = c
+                whole.id = c.sourceID
+                whole.source = nil
+                whole.trimStart = nil
+                whole.trimEnd = nil
+                clips.append(whole)
+            }
+            clips.sort { $0.recordedAt < $1.recordedAt }
         }
-        if let data = try? Data(contentsOf: Self.clipsURL),
-           let list = try? JSONDecoder().decode([Clip].self, from: data) {
-            clips = list
-            dropBakedCopies()
-        } else {
+        if clipsFile.missing {
             migrate()
+        } else {
+            dropBakedCopies()
         }
+        if indexWasDamaged {
+            saveClips()
+            save()
+        }
+        strays = findStrays()
+    }
+
+    // MARK: Reading, whatever state the files are in
+
+    private struct Stored<T> {
+        var items: [T] = []
+        var missing = false
+        var damaged = false
+    }
+
+    /// One entry that may not decode: the others still do.
+    private struct Maybe<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+    }
+
+    /// Reads an index file entry by entry. If any of it can't be read, the file is first
+    /// set aside beside it, so nothing written later can lose what was in it.
+    private static func read<T: Decodable>(_ url: URL) -> Stored<T> {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: url.path) else { return Stored(missing: true) }
+        let data = try? Data(contentsOf: url)
+        let list = data.flatMap { try? JSONDecoder().decode([Maybe<T>].self, from: $0) }
+        let items = (list ?? []).compactMap(\.value)
+        guard let list, items.count == list.count else {
+            let name = url.deletingPathExtension().lastPathComponent
+            let aside = url.deletingLastPathComponent()
+                .appendingPathComponent("\(name)-damaged-\(Int(Date().timeIntervalSince1970)).json")
+            if (try? fm.copyItem(at: url, to: aside)) == nil { try? fm.moveItem(at: url, to: aside) }
+            return Stored(items: items, damaged: true)
+        }
+        return Stored(items: items)
+    }
+
+    // MARK: Takes that never made it into the index
+
+    /// Video files nothing holds, as they were when the app opened.
+    @ObservationIgnored private var strays: [URL] = []
+
+    private func findStrays() -> [URL] {
+        let held = heldFiles()
+        let all = (try? FileManager.default.contentsOfDirectory(at: Self.clipFolder, includingPropertiesForKeys: nil)) ?? []
+        return all.filter { $0.pathExtension == "mov" && !held.contains($0.lastPathComponent) }
+    }
+
+    /// Puts back takes that were cut off (the app quit, the phone died): any video in the
+    /// folder with no entry gets one. What doesn't open is counted and left alone.
+    @MainActor func recoverStrays() async {
+        let found = strays
+        strays = []
+        for url in found {
+            let seconds = await Self.playableLength(of: url)
+            guard !heldFiles().contains(url.lastPathComponent) else { continue }
+            guard let seconds else {
+                unreadable += 1
+                continue
+            }
+            var c = TakeNote.load(for: url)?.clip ?? Clip(file: url.lastPathComponent, duration: seconds, recordedAt: Self.date(of: url))
+            c.file = url.lastPathComponent
+            c.original = url.lastPathComponent
+            c.duration = seconds
+            c.format = c.format ?? .minidv
+            clips.append(c)
+            clips.sort { $0.recordedAt < $1.recordedAt }
+            if saveClips() { TakeNote.remove(for: url) }
+            recovered += 1
+        }
+    }
+
+    private static func date(of url: URL) -> Date {
+        (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? Date()
+    }
+
+    /// How long a video file runs, or nil if it doesn't open and play.
+    static func playableLength(of url: URL) async -> Double? {
+        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .video), !tracks.isEmpty,
+              let d = try? await asset.load(.duration) else { return nil }
+        let s = CMTimeGetSeconds(d)
+        return s.isFinite && s > 0.05 ? s : nil
     }
 
     /// For a while each take also wrote a copy with its look baked in. Only the original is
@@ -118,10 +230,70 @@ final class TapeLibrary {
         return Tape(format: format, minutes: minutes, clips: c)
     }
 
-    /// A take has been written: into the roll it goes.
-    func add(_ clip: Clip) {
+    /// A take has been written: into the roll it goes. False if the index couldn't be
+    /// saved; the take is then found again by its file next time.
+    @discardableResult
+    func add(_ clip: Clip) -> Bool {
         clips.append(clip)
-        saveClips()
+        return saveClips()
+    }
+
+    /// The tapes that hold any of these videos, whole or in part.
+    func tapes(holding ids: Set<UUID>) -> [Tape] {
+        tapes.filter { $0.clips.contains { ids.contains($0.sourceID) } }
+    }
+
+    /// Adds videos to the end of a tape, in the order they were shot, skipping any
+    /// already on it.
+    func append(_ ids: Set<UUID>, to tapeID: UUID) {
+        guard var t = tape(tapeID) else { return }
+        let on = Set(t.clips.map(\.sourceID))
+        let more = clips.filter { ids.contains($0.id) && !on.contains($0.id) }
+        guard !more.isEmpty else { return }
+        if t.clips.isEmpty, let f = more.first?.format { t.format = f }
+        t.clips.append(contentsOf: more)
+        t.minutes = t.fittedMinutes
+        update(t)
+    }
+
+    /// The tape being put together that was last worked on.
+    var lastDraft: Tape? {
+        let last = UserDefaults.standard.string(forKey: "lastDraft").flatMap(UUID.init(uuidString:))
+        return tapes.first { $0.isDraft && $0.id == last } ?? tapes.first(where: \.isDraft)
+    }
+
+    private func workedOn(_ t: Tape) {
+        if t.isDraft { UserDefaults.standard.set(t.id.uuidString, forKey: "lastDraft") }
+    }
+
+    // MARK: Moments
+
+    /// Marks a moment in a video (or takes the mark off, if there's one right there), on
+    /// it and on every tape it's on.
+    func toggleMoment(_ sourceID: UUID, at seconds: Double) {
+        guard seconds.isFinite, seconds >= 0 else { return }
+        guard let c = clips.first(where: { $0.id == sourceID })
+            ?? tapes.lazy.flatMap(\.clips).first(where: { $0.sourceID == sourceID }) else { return }
+        var m = c.allMoments
+        if let i = m.firstIndex(where: { abs($0 - seconds) < 0.75 }) { m.remove(at: i) } else { m.append(seconds) }
+        m.sort()
+        edit(sourceID) { $0.moments = m.isEmpty ? nil : m }
+    }
+
+    // MARK: Where a tape was left
+
+    /// Seconds into the tape where it was last stopped, as a real one would stay wound.
+    func position(of id: UUID) -> Double {
+        let p = UserDefaults.standard.double(forKey: "wound.\(id.uuidString)")
+        guard let t = tape(id), p.isFinite, p > 0, p < t.running - 1 else { return 0 }
+        return p
+    }
+
+    func leave(_ id: UUID, at seconds: Double) {
+        guard let t = tape(id) else { return }
+        let done = !seconds.isFinite || seconds < 1 || seconds > t.running - 1
+        if done { UserDefaults.standard.removeObject(forKey: "wound.\(id.uuidString)") }
+        else { UserDefaults.standard.set(seconds, forKey: "wound.\(id.uuidString)") }
     }
 
     /// Takes clips out of the camera roll. Their files stay while a tape still has them.
@@ -142,6 +314,7 @@ final class TapeLibrary {
         t.minutes = t.fittedMinutes
         tapes.insert(t, at: 0)
         save()
+        workedOn(t)
         return t
     }
 
@@ -213,24 +386,34 @@ final class TapeLibrary {
         guard let i = tapes.firstIndex(where: { $0.id == t.id }) else { return }
         tapes[i] = t
         save()
+        workedOn(t)
     }
 
     /// The tape comes off the shelf. Clips still in the roll stay.
     func delete(_ id: UUID) {
         guard let t = tape(id) else { return }
         tapes.removeAll { $0.id == id }
+        UserDefaults.standard.removeObject(forKey: "wound.\(id.uuidString)")
         save()
         removeUnheld(t.clips)
         try? FileManager.default.removeItem(at: Self.legacyTapes.appendingPathComponent(id.uuidString))
     }
 
-    /// Deletes the files of these clips that neither the roll nor any tape holds.
-    private func removeUnheld(_ candidates: [Clip]) {
+    /// Every file the roll or a tape needs.
+    private func heldFiles() -> Set<String> {
         var held = Set<String>()
         for c in clips { held.insert(c.file); if let o = c.original { held.insert(o) } }
         for t in tapes {
             for c in t.clips { held.insert(c.file); if let o = c.original { held.insert(o) } }
         }
+        return held
+    }
+
+    /// Deletes the files of these clips that neither the roll nor any tape holds.
+    private func removeUnheld(_ candidates: [Clip]) {
+        // If the index that lets go of them couldn't be written, the files stay.
+        guard !saveFailed else { return }
+        let held = heldFiles()
         let fm = FileManager.default
         for c in candidates {
             if !held.contains(c.file) {
@@ -251,29 +434,43 @@ final class TapeLibrary {
     func changeLook(_ ids: [UUID], to look: ClipLook) {
         let look = ClipLook(format: look.format, tweaks: look.tweaks.safe)
         for id in ids {
-            guard let c = clips.first(where: { $0.id == id }), c.original != nil else { continue }
-            setLook(id, look)
+            guard let c = clips.first(where: { $0.id == id })
+                ?? tapes.lazy.flatMap(\.clips).first(where: { $0.sourceID == id }), c.original != nil else { continue }
+            edit(id) { $0.look = look }
         }
     }
 
-    /// Puts a clip's new look on it everywhere it is, the roll and every tape.
-    private func setLook(_ id: UUID, _ look: ClipLook) {
-        for i in clips.indices where clips[i].id == id { clips[i].look = look }
+    /// Changes a video everywhere it is: the roll, and every tape scene made from it.
+    private func edit(_ sourceID: UUID, _ change: (inout Clip) -> Void) {
+        for i in clips.indices where clips[i].id == sourceID { change(&clips[i]) }
         for t in tapes.indices {
-            for i in tapes[t].clips.indices where tapes[t].clips[i].id == id { tapes[t].clips[i].look = look }
+            for i in tapes[t].clips.indices where tapes[t].clips[i].sourceID == sourceID { change(&tapes[t].clips[i]) }
         }
         saveClips()
         save()
     }
 
-    func save() {
-        guard let data = try? JSONEncoder().encode(tapes) else { return }
-        try? data.write(to: Self.indexURL, options: .atomic)
+    @discardableResult
+    func save() -> Bool { write(tapes, to: Self.indexURL) }
+
+    @discardableResult
+    private func saveClips() -> Bool { write(clips, to: Self.clipsURL) }
+
+    private func write<T: Encodable>(_ value: T, to url: URL) -> Bool {
+        do {
+            try JSONEncoder().encode(value).write(to: url, options: .atomic)
+            if saveFailed { saveFailed = false }
+            return true
+        } catch {
+            saveFailed = true
+            return false
+        }
     }
 
-    private func saveClips() {
-        guard let data = try? JSONEncoder().encode(clips) else { return }
-        try? data.write(to: Self.clipsURL, options: .atomic)
+    /// What all the videos take up, in bytes.
+    static func usedSpace() -> Int64 {
+        let files = (try? FileManager.default.contentsOfDirectory(at: clipFolder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
     }
 
     /// Room left on the phone for more video, in bytes (nil if it can't be told).
@@ -283,3 +480,25 @@ final class TapeLibrary {
     }
 }
 
+/// Written beside a take when it starts, so one that's cut off can still be put back as
+/// it was: when, on what, and with which look. Removed once the take is in the index.
+struct TakeNote: Codable {
+    var clip: Clip
+
+    static func url(for original: URL) -> URL {
+        original.deletingPathExtension().appendingPathExtension("take")
+    }
+
+    static func load(for original: URL) -> TakeNote? {
+        guard let data = try? Data(contentsOf: url(for: original)) else { return nil }
+        return try? JSONDecoder().decode(TakeNote.self, from: data)
+    }
+
+    func write(for original: URL) {
+        try? JSONEncoder().encode(self).write(to: Self.url(for: original), options: .atomic)
+    }
+
+    static func remove(for original: URL) {
+        try? FileManager.default.removeItem(at: url(for: original))
+    }
+}

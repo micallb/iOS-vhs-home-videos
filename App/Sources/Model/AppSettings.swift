@@ -20,16 +20,20 @@ final class AppSettings {
     var layoutMode: LayoutMode = .auto
     var haptics = true
     var motionLighting = true
+    /// Tapes play on the television (or as just the picture): whichever was used last.
+    var television = true
 
     private let d = UserDefaults.standard
 
     init() {
         if let v = d.string(forKey: "layoutMode").flatMap(LayoutMode.init(rawValue:)) { layoutMode = v }
+        if d.object(forKey: "television") != nil { television = d.bool(forKey: "television") }
         if d.object(forKey: "haptics") != nil { haptics = d.bool(forKey: "haptics") }
         if d.object(forKey: "motionLighting") != nil { motionLighting = d.bool(forKey: "motionLighting") }
     }
 
     func save() {
+        d.set(television, forKey: "television")
         d.set(layoutMode.rawValue, forKey: "layoutMode")
         d.set(haptics, forKey: "haptics")
         d.set(motionLighting, forKey: "motionLighting")

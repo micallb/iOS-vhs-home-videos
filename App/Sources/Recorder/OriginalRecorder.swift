@@ -9,6 +9,7 @@ final class OriginalRecorder {
     private let queue = DispatchQueue(label: "homegrain.original")
     private let lock = NSLock()
     private var active = false
+    private var stuck = false
 
     private var writer: AVAssetWriter?
     private var videoIn: AVAssetWriterInput?
@@ -25,6 +26,16 @@ final class OriginalRecorder {
     var isActive: Bool {
         lock.lock(); defer { lock.unlock() }
         return active
+    }
+
+    /// The file has stopped taking frames mid-take (usually a full phone).
+    var hasFailed: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return stuck
+    }
+
+    private func setStuck(_ v: Bool) {
+        lock.lock(); stuck = v; lock.unlock()
     }
 
     private func setActive(_ v: Bool) {
@@ -45,15 +56,22 @@ final class OriginalRecorder {
             self.url = url
             self.sampleRate = sampleRate
         }
+        setStuck(false)
         setActive(true)
     }
+
+    static func bitrate(pixels: Double) -> Double { min(max(pixels * 30 * 0.18, 4_000_000), 40_000_000) }
+    /// At the size the camera is asked for.
+    static var usualBitrate: Double { bitrate(pixels: 1920 * 1440) }
 
     /// Opens the file for frames of this size.
     private func open(width: Int, height: Int) -> Bool {
         guard let url, width >= 16, height >= 16, let w = try? AVAssetWriter(outputURL: url, fileType: .mov) else { return false }
-        let pixels = Double(width * height)
+        // The file is made whole every few seconds, so a take that's cut off (the app quits,
+        // the battery dies) still opens up to there.
+        w.movieFragmentInterval = CMTime(value: 4, timescale: 1)
         // Every phone iOS 17 runs on encodes HEVC in hardware.
-        let bitrate = Int(min(max(pixels * 30 * 0.18, 4_000_000), 40_000_000))
+        let bitrate = Int(Self.bitrate(pixels: Double(width * height)))
         let video: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.hevc,
             AVVideoWidthKey: width,
@@ -109,10 +127,15 @@ final class OriginalRecorder {
             if writer == nil {
                 guard open(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb)) else {
                     failed = true
+                    setStuck(true)
                     return
                 }
             }
-            guard let writer, writer.status == .writing, let videoIn, let adaptor else { return }
+            guard let writer, let videoIn, let adaptor else { return }
+            guard writer.status == .writing else {
+                setStuck(true)
+                return
+            }
             // The camera turned mid-take: the file keeps the size it opened with.
             guard CVPixelBufferGetWidth(pb) == openW, CVPixelBufferGetHeight(pb) == openH else { return }
             if !sessionStarted {
@@ -139,8 +162,9 @@ final class OriginalRecorder {
         }
     }
 
-    /// Closes the file; `done` runs on the main queue with whether it was written, and its
-    /// length in seconds.
+    /// Closes the file; `done` runs on the main queue with whether it closed cleanly, and its
+    /// length in seconds. A file that holds any picture is never deleted here, however it
+    /// ended: whoever asked decides what can be saved of it.
     func stop(_ done: @escaping (Bool, Double) -> Void) {
         setActive(false)
         queue.async { [self] in
@@ -156,22 +180,28 @@ final class OriginalRecorder {
                 ? CMTimeGetSeconds(CMTimeSubtract(last, firstTime)) + 1.0 / 30.0 : 0
             let secs = length.isFinite ? max(length, 0) : 0
             self.writer = nil
-            videoIn?.markAsFinished()
-            audioIn?.markAsFinished()
+            if writer.status == .writing {
+                videoIn?.markAsFinished()
+                audioIn?.markAsFinished()
+            }
             videoIn = nil
             audioIn = nil
             adaptor = nil
-            guard started, last.isValid, writer.status == .writing else {
+            guard started, last.isValid else {
+                // Not one frame arrived: there's nothing to keep.
                 writer.cancelWriting()
                 if let file { try? FileManager.default.removeItem(at: file) }
                 DispatchQueue.main.async { done(false, 0) }
                 return
             }
+            guard writer.status == .writing else {
+                DispatchQueue.main.async { done(false, secs) }
+                return
+            }
             writer.endSession(atSourceTime: CMTimeAdd(last, CMTime(value: 1, timescale: 30)))
             writer.finishWriting {
                 let ok = writer.status == .completed
-                if !ok, let file { try? FileManager.default.removeItem(at: file) }
-                DispatchQueue.main.async { done(ok, ok ? secs : 0) }
+                DispatchQueue.main.async { done(ok, secs) }
             }
         }
     }
