@@ -47,6 +47,13 @@ final class ScreenTests: LibraryCase {
             l.add(Clip(file: url.lastPathComponent, duration: 1, recordedAt: date(day, 9 + i), format: f,
                        original: url.lastPathComponent, look: ClipLook(format: f)))
         }
+        // A strip asks for all its frames at once, and every one has to come.
+        let strip = l.clips[0], u = l.url(of: strip)
+        let got = await withTaskGroup(of: Bool.self) { g in
+            for i in 0..<9 { g.addTask { await Thumbnails.image(for: strip, url: u, at: Double(i) / 10) != nil } }
+            return await g.reduce(into: 0) { $0 += $1 ? 1 : 0 }
+        }
+        XCTAssertEqual(got, 9, "frames for a strip")
         let ids = l.clips.map(\.id)
         l.toggleMoment(ids[0], at: 0.5)
         for (f, label, n) in [(TapeFormat.vhsc, "Pancakes", 3), (.vhsc, "Dog & sprinkler", 2), (.hi8, "July", 4), (.minidv, "", 1),

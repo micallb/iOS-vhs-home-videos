@@ -342,20 +342,28 @@ struct TapeDetail: View {
             .frame(maxWidth: 420)
     }
 
+    private func playLegend(_ left: Double, time: Bool) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: "play.fill").font(.system(size: 15, weight: .black))
+            Text(left > 0 ? "RESUME" : "PLAY").font(.system(.subheadline, weight: .heavy).width(.condensed)).tracking(0.6)
+            if left > 0, time {
+                Text(left.shortText).font(.system(.caption, design: .monospaced, weight: .medium)).opacity(0.65)
+            }
+        }
+        .lineLimit(1)
+        .fixedSize()
+    }
+
     private var keys: some View {
         let left = library.position(of: tape.id)
         return HStack(spacing: 10) {
             if !tape.clips.isEmpty {
                 Button { click(); play(nil, 0) } label: {
-                    HStack(spacing: 9) {
-                        Image(systemName: "play.fill").font(.system(size: 15, weight: .black))
-                        Text(left > 0 ? "RESUME" : "PLAY").font(.system(.subheadline, weight: .heavy).width(.condensed)).tracking(0.6)
-                        if left > 0 {
-                            Text(left.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).opacity(0.65)
-                        }
+                    ViewThatFits(in: .horizontal) {
+                        playLegend(left, time: true)
+                        playLegend(left, time: false)
+                        Image(systemName: "play.fill")
                     }
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(MetalKey())
@@ -401,7 +409,7 @@ struct IndexCard: View {
         let here = left > 0 ? tape.scene(at: left)?.index : nil
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Handwriting(text: tape.shotText.isEmpty ? tape.scenesText : tape.shotText, size: 15, color: Palette.pencil, scales: true).lineLimit(1)
+                Handwriting(text: tape.shotText.isEmpty ? tape.scenesText : tape.shotText, size: 15, color: Palette.pencil, scales: true, lines: 1)
                 Spacer()
                 Text(tape.running.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)
             }
@@ -449,8 +457,8 @@ struct IndexCard: View {
                         .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                         .rotationEffect(.degrees([-0.9, 0.6, -0.3, 1.0][i % 4]))
                     VStack(alignment: .leading, spacing: 0) {
-                        Handwriting(text: Self.day.string(from: clip.recordedAt), size: 16, scales: true).lineLimit(1)
-                        if here { Handwriting(text: "\u{2192} you were here", size: 12, color: Palette.pencil, scales: true).lineLimit(1) }
+                        Handwriting(text: Self.day.string(from: clip.recordedAt), size: 16, scales: true, lines: 1)
+                        if here { Handwriting(text: "\u{2192} you were here", size: 12, color: Palette.pencil, scales: true, lines: 1) }
                     }
                     Spacer(minLength: 4)
                     Text(clip.length.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)

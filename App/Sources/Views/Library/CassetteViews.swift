@@ -7,6 +7,7 @@ struct Handwriting: View {
     var color = Color(red: 0.08, green: 0.1, blue: 0.28)
     /// Follows the text size set on the phone (lists), or stays the size of the object it's on.
     var scales = false
+    var lines = 2
 
     private var font: Font {
         let s = max(size, 4)
@@ -19,8 +20,8 @@ struct Handwriting: View {
             .foregroundStyle(color.opacity(0.88))
             .background(Text(text).font(font)
                 .foregroundStyle(color.opacity(0.25)).blur(radius: max(0.3, size * 0.03)))
-            .lineLimit(2)
-            .minimumScaleFactor(0.5)
+            .lineLimit(lines)
+            .minimumScaleFactor(lines == 1 ? 0.45 : 0.5)
             .multilineTextAlignment(.leading)
     }
 }
@@ -48,8 +49,7 @@ struct CassetteSpine: View {
             ZStack(alignment: .topLeading) {
                 ZStack {
                     CassetteStyle.labelPaper(tape.format).grain(0.08, blend: .multiply)
-                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.58, 19))
-                        .lineLimit(1)
+                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.58, 19), lines: 1)
                         .frame(width: r.height * 0.92)
                         .rotationEffect(.degrees(-90))
                 }
@@ -76,8 +76,7 @@ struct CassetteSpine: View {
                     .padding(.horizontal, 3.5)
                     .padding(.vertical, s.height * 0.08)
                     .overlay {
-                        Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: s.width * 0.42)
-                            .lineLimit(1)
+                        Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: s.width * 0.42, lines: 1)
                             .frame(width: s.height * 0.8)
                             .rotationEffect(.degrees(-90))
                     }

@@ -307,16 +307,31 @@ struct TrimStrip: View {
                 }
             }
             .frame(height: Self.height)
-            HStack {
-                stepper("Start", value: from, isStart: true)
-                Spacer(minLength: 8)
-                Text((to - from).fineText)
-                    .font(.system(.callout, design: .monospaced, weight: .semibold)).foregroundStyle(Palette.amber)
-                    .accessibilityLabel("Runs \((to - from).fineText)")
-                Spacer(minLength: 8)
-                stepper("End", value: to, isStart: false)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    stepper("Start", value: from, isStart: true)
+                    Spacer(minLength: 10)
+                    runs
+                    Spacer(minLength: 10)
+                    stepper("End", value: to, isStart: false)
+                }
+                VStack(spacing: 10) {
+                    runs
+                    HStack {
+                        stepper("Start", value: from, isStart: true)
+                        Spacer(minLength: 4)
+                        stepper("End", value: to, isStart: false)
+                    }
+                }
             }
         }
+    }
+
+    private var runs: some View {
+        Text((to - from).fineText)
+            .font(.system(.callout, design: .monospaced, weight: .semibold)).foregroundStyle(Palette.amber)
+            .fixedSize()
+            .accessibilityLabel("Runs \((to - from).fineText)")
     }
 
     private func handle(_ symbol: String, leading: Bool) -> some View {

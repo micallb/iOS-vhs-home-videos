@@ -36,6 +36,11 @@ SPECS = {
     r"shell_minidv_[0-3]": ((660, 480), "cutout"),
     r"shelf_back": ((1200, 1800), "opaque"),
     r"shelf_plank": ((1600, 120), "opaque"),
+    r"shelf_walnut": ((1600, 200), "opaque"),
+    r"shelf_bay": ((1200, 640), "opaque"),
+    r"bench": ((1200, 1800), "opaque"),
+    r"case_gloss": ((940, 610), "opaque"),
+    r"label_holder": ((660, 200), "holed"),
     r"tv_body": ((1200, 1000), "opaque"),
     r"deck_face": ((1600, 500), "opaque"),
     # Cut out, with one magenta hole the app fills: the spine's label, the pack's length band.

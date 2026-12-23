@@ -19,7 +19,7 @@ struct DraftCard: View {
             }
             .background(Color.black)
             HStack(alignment: .firstTextBaseline) {
-                Handwriting(text: tape.label.isEmpty ? "untitled" : tape.label, size: 17).lineLimit(1)
+                Handwriting(text: tape.label.isEmpty ? "untitled" : tape.label, size: 17, lines: 1)
                 Spacer(minLength: 8)
                 Text(tape.running.counterText)
                     .font(.system(size: 11, weight: .medium, design: .monospaced))
@@ -83,6 +83,9 @@ struct ShelfRow: View {
         }
         .background {
             // The bay is deep: dark under the plank above, lit lower down.
+            if let bay = Skin.image("shelf_bay") {
+                Color.clear.overlay { Image(uiImage: bay).resizable().scaledToFill() }.clipped()
+            }
             LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.1), location: 0.42),
                                    .init(color: .clear, location: 0.8), .init(color: .black.opacity(0.3), location: 1)],
                            startPoint: .top, endPoint: .bottom)
@@ -108,6 +111,12 @@ private struct FacingTape: View {
                 MemoryCard(tape: tape)
             } else {
                 CassetteFace(tape: tape).overlay(Glint(at: light.tilt.x))
+                    .overlay {
+                        // The clear case it stands in: only its reflections, photographed on black.
+                        if let gloss = Skin.image("case_gloss") {
+                            Image(uiImage: gloss).resizable().blendMode(.screen).allowsHitTesting(false)
+                        }
+                    }
             }
         }
         .frame(width: w, height: h)
@@ -160,10 +169,28 @@ struct ShelfEdge: View {
     }
 
     private var holder: some View {
-        Text(format.legend)
+        let name = Text(format.legend)
             .font(.system(size: 9.5, weight: .bold).width(.expanded))
             .tracking(0.8)
             .foregroundStyle(.black.opacity(0.72))
+        return Group {
+            if let photo = HoledPhoto.load("label_holder") {
+                // The photographed brass holder, our card in its window.
+                let size = CGSize(width: 66, height: 20), r = photo.hole(in: CGRect(origin: .zero, size: size))
+                ZStack(alignment: .topLeading) {
+                    name.minimumScaleFactor(0.6).lineLimit(1).frame(width: r.width, height: r.height).background(Paper()).offset(x: r.minX, y: r.minY)
+                    Image(uiImage: photo.image).resizable().frame(width: size.width, height: size.height)
+                }
+                .frame(width: size.width, height: size.height)
+            } else {
+                drawnHolder(name)
+            }
+        }
+        .shadow(color: .black.opacity(0.6), radius: 1.5, y: 1)
+    }
+
+    private func drawnHolder(_ name: some View) -> some View {
+        name
             .padding(.horizontal, 9)
             .frame(height: 14)
             .background(Paper())
@@ -171,7 +198,6 @@ struct ShelfEdge: View {
             .background(LinearGradient(colors: [Color(red: 0.80, green: 0.66, blue: 0.42), Color(red: 0.45, green: 0.34, blue: 0.19)],
                                        startPoint: .top, endPoint: .bottom))
             .clipShape(RoundedRectangle(cornerRadius: 1.5))
-            .shadow(color: .black.opacity(0.6), radius: 1.5, y: 1)
     }
 }
 
@@ -199,10 +225,12 @@ struct ShelfBack: View {
 struct WoodPlank: View {
     var body: some View {
         ZStack {
-            if let skin = Skin.image("shelf_plank") {
+            if let walnut = Skin.image("shelf_walnut") {
+                Color.clear.overlay { Image(uiImage: walnut).resizable().scaledToFill() }.clipped()
+            } else if let skin = Skin.image("shelf_plank") {
                 // Stained down to the walnut of the back it's fixed to.
-                Image(uiImage: skin).resizable(resizingMode: .tile)
-                    .overlay { Rectangle().fill(Color(red: 0.42, green: 0.27, blue: 0.19)).blendMode(.multiply) }
+                Color.clear.overlay { Image(uiImage: skin).resizable().scaledToFill() }.clipped()
+                    .overlay { Rectangle().fill(Color(red: 0.62, green: 0.44, blue: 0.34)).blendMode(.multiply) }
             } else {
                 LinearGradient(colors: [Color(red: 0.55, green: 0.36, blue: 0.20), Color(red: 0.38, green: 0.23, blue: 0.12)],
                                startPoint: .top, endPoint: .bottom)

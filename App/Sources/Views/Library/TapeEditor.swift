@@ -45,7 +45,7 @@ struct TapeEditor: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background { MouldedPlastic().overlay(Palette.deep.opacity(0.6)).ignoresSafeArea() }
+        .background { Bench().ignoresSafeArea() }
         .overlay { if let shelving { putAway(shelving) } }
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(.dark)
@@ -141,7 +141,7 @@ struct TapeEditor: View {
     private func sideways(_ tape: Tape, _ size: CGSize) -> some View {
         VStack(spacing: 6) {
             HStack(spacing: 16) {
-                picture.frame(maxWidth: size.width * 0.58)
+                picture.frame(maxWidth: size.width * 0.58).layoutPriority(1)
                 ScrollView {
                     VStack(spacing: 10) {
                         transport
@@ -185,14 +185,14 @@ struct TapeEditor: View {
     }
 
     private var transport: some View {
-        HStack {
+        HStack(spacing: 0) {
             Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }
                 .buttonStyle(PlateButton())
                 .disabled(before.isEmpty || trimming != nil)
                 .opacity(before.isEmpty || trimming != nil ? 0.35 : 1)
                 .accessibilityLabel("Undo")
                 .frame(width: 70, alignment: .leading)
-            Spacer()
+            Spacer(minLength: 0)
             Button { player.back() } label: { Image(systemName: "backward.end.fill").frame(width: 44, height: 44) }
                 .accessibilityLabel("Start of the scene")
             Button { player.toggle() } label: {
@@ -202,7 +202,7 @@ struct TapeEditor: View {
             .accessibilityLabel(player.playing ? "Pause" : "Play")
             Button { player.skip() } label: { Image(systemName: "forward.end.fill").frame(width: 44, height: 44) }
                 .accessibilityLabel("Next scene")
-            Spacer()
+            Spacer(minLength: 0)
             Text(trimming == nil ? player.position.shortText : player.position.fineText)
                 .font(.system(.callout, design: .monospaced, weight: .medium))
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -488,6 +488,19 @@ struct TapeEditor: View {
             try? await Task.sleep(nanoseconds: 950_000_000)
             dismiss()
         }
+    }
+}
+
+/// What the editor's things lie on: a dark, even desk that keeps out of the picture's way.
+private struct Bench: View {
+    var body: some View {
+        LinearGradient(colors: [Color(red: 0.135, green: 0.128, blue: 0.12), Color(red: 0.07, green: 0.067, blue: 0.063)],
+                       startPoint: .top, endPoint: .bottom)
+            .overlay {
+                if let skin = Skin.image("bench") { Image(uiImage: skin).resizable().scaledToFill() } else { Color.clear.grain(0.07) }
+            }
+            .clipped()
+            .accessibilityHidden(true)
     }
 }
 

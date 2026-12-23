@@ -5,6 +5,17 @@ import UIKit
 /// Still frames from clips, with each clip's look on, made once and kept while there's
 /// memory for them.
 enum Thumbnails {
+    private actor Gate {
+        private var free = 2
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func enter() async {
+            if free > 0 { free -= 1 } else { await withCheckedContinuation { waiting.append($0) } }
+        }
+        func leave() {
+            if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+        }
+    }
+    private static let gate = Gate()
     private static let cache = NSCache<NSString, UIImage>()
 
     static func key(_ clip: Clip) -> String {
@@ -35,7 +46,15 @@ enum Thumbnails {
         gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
-        guard let cg = try? await gen.image(at: CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)).image else { return nil }
+        // A few at a time: a strip asks for dozens at once, and the decoder turns some away.
+        await gate.enter()
+        guard !Task.isCancelled else {
+            await gate.leave()
+            return nil
+        }
+        let still = try? await gen.image(at: CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)).image
+        await gate.leave()
+        guard let cg = still else { return nil }
         let img: UIImage?
         if clip.original != nil {
             let look = clip.currentLook, date = clip.recordedAt
@@ -66,6 +85,9 @@ struct ClipThumbnail: View {
             Color(white: 0.1)
             if let image {
                 Image(uiImage: image).resizable().scaledToFill()
+            } else if at != nil, let near = Thumbnails.cached(clip) {
+                // The scene's own still until this frame is ready.
+                Image(uiImage: near).resizable().scaledToFill().opacity(0.45)
             }
         }
         .clipped()
