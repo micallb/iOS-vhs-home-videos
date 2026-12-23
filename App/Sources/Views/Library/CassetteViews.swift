@@ -5,12 +5,19 @@ struct Handwriting: View {
     let text: String
     let size: CGFloat
     var color = Color(red: 0.08, green: 0.1, blue: 0.28)
+    /// Follows the text size set on the phone (lists), or stays the size of the object it's on.
+    var scales = false
+
+    private var font: Font {
+        let s = max(size, 4)
+        return scales ? .custom("Noteworthy-Bold", size: s, relativeTo: .body) : .custom("Noteworthy-Bold", fixedSize: s)
+    }
 
     var body: some View {
         Text(text)
-            .font(.custom("Noteworthy-Bold", size: max(size, 4)))
+            .font(font)
             .foregroundStyle(color.opacity(0.88))
-            .background(Text(text).font(.custom("Noteworthy-Bold", size: max(size, 4)))
+            .background(Text(text).font(font)
                 .foregroundStyle(color.opacity(0.25)).blur(radius: max(0.3, size * 0.03)))
             .lineLimit(2)
             .minimumScaleFactor(0.5)

@@ -1,5 +1,5 @@
 HOMEGRAIN: WHAT THE APP IS, WHAT IT DOES TODAY, AND WHERE IT'S HEADED
-(Brief for defining Homegrain's vibe, style language and website. Current as of build 0.2.25, December 2026.)
+(Brief for defining Homegrain's vibe, style language and website. Current as of the December 2026 rework, after build 0.2.25.)
 
 
 1. IN ONE LINE
@@ -91,41 +91,52 @@ SHOOTING
 - Each format has a menu of look adjustments: wear, colour bleed, softness, colour, warmth and the date stamp. A live preview sits pinned at the top while you adjust.
 - It works with the front or back camera, zoom, fader and night mode, and keeps the picture upright however the phone is turned or opened.
 
-THE CAMERA ROLL ("everything you've shot")
-- All your clips, grouped by format, as thumbnails that show their current look.
-- Choose clips to PLAY them on the TV, change their LOOK, SAVE them to Photos (with the look, or the full-quality original), DELETE them, or MAKE TAPE.
+- Pinch or hold W/T to zoom. Hold the picture to keep focus and exposure there. LIGHT turns on the phone's torch where there is one.
+- After a take, a slip of paper offers to play it, put it on the tape in progress or start one. Ignore it and keep filming.
+- A phone call, another app taking the camera, a hot phone or a full phone ends the take cleanly, keeps it, and says so in the finder. A take cut off by a crash comes back the next time the app opens.
+- "Pass the Camera" (menu) leaves only START/STOP, zoom and SELF on the finder for whoever you hand it to.
+
+RECENTS (every video you've shot)
+- Every video by the day it was shot, newest first, as stills with their current look. Can be narrowed by format.
+- Choose clips to play them, change their LOOK, save or share them, DELETE them, or put them on a tape.
 - Change any clip's look at any time: a different format entirely, adjusted sliders, or "original" (no look). The clip plays pinned at the top while you change it, with the new look and sound live.
 
-MAKING TAPES (THE TAPE EDITOR, NEW IN 0.2.25)
+MAKING TAPES (THE TAPE EDITOR)
 - MAKE TAPE (from chosen clips) or NEW TAPE (empty) opens a tape you put together.
 - The tape plays at the top the whole time, look and camcorder sound included.
 - Scenes are listed underneath:
   - Tap to play from a scene.
   - Hold and drag to reorder.
   - Swipe to remove.
-  - Use the scissors to trim a scene's start and end.
-  - "Add Videos" pulls in more from the camera roll.
+  - Use the scissors to trim a scene's start and end, or split it in two. Nothing is ever cut from the video itself.
+  - Undo steps back through changes.
+  - "Add Videos" pulls in more from Recents.
 - Set the label and tape format. It tells you what it fits on, e.g. "fits a 30-min VHS-C tape".
-- Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of the shelf, shown as cards with the first scene and a handwritten label.
+- Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of Tapes, shown as cards with the first scene and a handwritten label.
 - "Put on Shelf" finishes the tape. If it runs longer than the format's longest cassette, it goes onto several, labelled (1), (2)…
 - Finished tapes can be opened again with EDIT.
 
-THE SHELF
+TAPES (THE SHELF)
 - Finished tapes stand on wooden shelves, spines out, one plank per format, each with its handwritten label and a shell colour.
-- Tap a spine to take the tape down. You see the cassette face with a label you can write on, and the case's index card listing each scene's date and length in handwriting.
-- From there: PLAY, EDIT, SAVE (the whole tape to Photos as one movie with its look), or ERASE.
+- Search by label or date, order them, or see them as a plain list.
+- Tap a spine to take the tape down. You see the cassette face with a label you can write on, and the case's index card listing each scene's date and length in handwriting, a pen tick for every moment you marked, and an arrow where you left off. Tap a line to play from there.
+- From there: PLAY, EDIT, SAVE or ERASE. Erasing says exactly which videos would go with it.
+
+WATCHING
+- Tapes play as a plain, large picture by default, with scenes, 5-second skips, marking a moment, repeat, and the original one tap away. The television is one tap away too, and the app remembers which you like.
 
 THE TV
-- Tapes play on a drawn 1990s CRT television: curved glass, scanlines, glow and the power-on line.
+- The television is a 1990s CRT: curved glass, scanlines, glow and the power-on line.
 - A video deck sits underneath with REW / PLAY / PAUSE / FF / STOP keys and a display window.
 - The look and the camcorder sound are applied live during playback.
 
 SAVING OUT
-- Saving to Photos bakes the look into a fresh copy, or saves the untouched original.
+- Save to Photos or share, either with the look baked into a fresh copy or as the untouched original. It shows progress, can be stopped, and checks that the file plays before handing it over.
 - Whole tapes save as one joined movie, trims included.
 
 SETTINGS
-- Camera bag (pick a machine).
+- Camera bag (pick a machine), with the same sample picture shown as it was and through each format's look. The machine's name on the finder opens it too.
+- How much space the videos take.
 - Live look adjustments.
 - Layout for the foldable iPhone ("iPhone Duo"): folded, it's the camcorder alone. Opened, the shelf and the camcorder sit side by side on one continuous table surface with no seam at the hinge.
 - App icon picker: choose among alternate homescreen icons, such as the classic palm camcorder, Hi8 with an open LCD, a silver MiniDV, a white pocket cam, a shoulder rig, a VHS-C tape with a felt-tip label, a tape in its adapter, looking into a viewfinder, an eyecup, a lens with coating flare, a small CRT TV and a night-vision green version.

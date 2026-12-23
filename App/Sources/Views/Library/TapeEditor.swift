@@ -17,21 +17,15 @@ struct TapeEditor: View {
     @State private var trimming: UUID?
     @State private var askSplit = false
     @State private var started = false
+    /// The tape as it was before each change, for UNDO.
+    @State private var before: [Tape] = []
 
     private var tape: Tape? { library.tape(tapeID) }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                LookPlayerView(player: player)
-                    .padding(.horizontal, 16)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
-                if let tape {
-                    list(tape)
-                } else {
-                    Spacer()
-                }
+            PlayerOver(player: player) {
+                if let tape { list(tape) } else { Spacer() }
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle(tape?.isDraft == false ? "Edit Tape" : "New Tape")
@@ -39,6 +33,11 @@ struct TapeEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Close") { close() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { undo() } label: { Image(systemName: "arrow.uturn.backward") }
+                        .disabled(before.isEmpty)
+                        .accessibilityLabel("Undo")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(tape?.isDraft == false ? "Done" : "Put on Shelf") { finish() }
@@ -49,7 +48,7 @@ struct TapeEditor: View {
         }
         .preferredColorScheme(.dark)
         .sheet(isPresented: $adding) {
-            AddScenes(taken: Set(tape?.clips.map(\.id) ?? [])) { ids in add(ids) }
+            AddScenes(taken: Set(tape?.clips.map(\.sourceID) ?? [])) { ids in add(ids) }
         }
         .confirmationDialog(splitTitle, isPresented: $askSplit, titleVisibility: .visible) {
             Button("Put on \(tape?.cassettesNeeded ?? 2) Tapes") { putOnShelf() }
@@ -62,7 +61,8 @@ struct TapeEditor: View {
             started = true
             label = tape.label
             // The camera rests while the tape plays, as it does for the TV.
-            cam.sleep()
+            cam.beginRest()
+            player.loops = false
             if tape.clips.isEmpty {
                 adding = true
             } else {
@@ -71,7 +71,8 @@ struct TapeEditor: View {
         }
         .onDisappear {
             player.stop()
-            cam.wake()
+            if started { cam.endRest() }
+            started = false
         }
     }
 
@@ -105,7 +106,20 @@ struct TapeEditor: View {
                              toggleTrim: {
                                  withAnimation(.easeInOut(duration: 0.2)) { trimming = trimming == clip.id ? nil : clip.id }
                              },
-                             trimmed: { from, to in trim(clip.id, from: from, to: to) })
+                             trimmed: { from, to in trim(clip.id, from: from, to: to) },
+                             splitAt: splitPoint(clip),
+                             split: { split(clip) })
+                        .accessibilityAction(named: "Move earlier") { shift(clip.id, by: -1) }
+                        .accessibilityAction(named: "Move later") { shift(clip.id, by: 1) }
+                        .contextMenu {
+                            Button { shift(clip.id, to: 0) } label: { Label("Move to the Start", systemImage: "arrow.up.to.line") }
+                            Button { shift(clip.id, by: -1) } label: { Label("Move Earlier", systemImage: "arrow.up") }
+                            Button { shift(clip.id, by: 1) } label: { Label("Move Later", systemImage: "arrow.down") }
+                            Button { shift(clip.id, to: .max) } label: { Label("Move to the End", systemImage: "arrow.down.to.line") }
+                            Button(role: .destructive) {
+                                change(reload: true) { $0.clips.removeAll { $0.id == clip.id } }
+                            } label: { Label("Remove from This Tape", systemImage: "minus.circle") }
+                        }
                 }
                 .onMove { from, to in
                     change(reload: true) { $0.clips.move(fromOffsets: from, toOffset: to) }
@@ -121,7 +135,7 @@ struct TapeEditor: View {
             } header: {
                 Text("Scenes")
             } footer: {
-                Text("Hold and drag a scene to move it, swipe to take it off. Saved as you go.")
+                Text("Hold and drag a scene to move it, swipe to take it off this tape. The videos themselves are never cut. Saved as you go.")
             }
         }
     }
@@ -142,10 +156,55 @@ struct TapeEditor: View {
     /// Saves a change straight away; `reload` puts the new running order on the player.
     private func change(reload: Bool = false, _ edit: (inout Tape) -> Void) {
         guard var t = library.tape(tapeID) else { return }
+        let old = t
         edit(&t)
         t.minutes = t.fittedMinutes
+        guard t != old else { return }
+        if t.clips != old.clips {
+            before.append(old)
+            if before.count > 40 { before.removeFirst() }
+        }
         library.update(t)
         if reload { reloadPlayer(at: player.position) }
+    }
+
+    /// Puts the scenes back as they were before the last change (the label stays as written).
+    private func undo() {
+        guard let old = before.popLast(), var t = library.tape(tapeID) else { return }
+        t.clips = old.clips.map { was in
+            // A look or a mark changed since stays changed.
+            guard let now = library.clips.first(where: { $0.id == was.sourceID }) else { return was }
+            var c = was
+            c.look = now.look
+            c.moments = now.moments
+            return c
+        }
+        t.minutes = t.fittedMinutes
+        library.update(t)
+        reloadPlayer(at: min(player.position, t.running))
+    }
+
+    private func shift(_ id: UUID, by n: Int) {
+        guard let i = tape?.clips.firstIndex(where: { $0.id == id }) else { return }
+        shift(id, to: i + n)
+    }
+
+    private func shift(_ id: UUID, to index: Int) {
+        change(reload: true) { $0.move(id, to: index) }
+    }
+
+    /// Where the picture is in this scene's video, if a cut there leaves two real halves.
+    private func splitPoint(_ clip: Clip) -> Double? {
+        guard player.segment?.clip.id == clip.id, let s = player.videoSeconds,
+              s - clip.inPoint >= Tape.shortest, clip.outPoint - s >= Tape.shortest else { return nil }
+        return s
+    }
+
+    private func split(_ clip: Clip) {
+        guard let s = splitPoint(clip) else { return }
+        if settings.haptics { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
+        trimming = nil
+        change(reload: true) { _ = $0.split(clip.id, at: s) }
     }
 
     private func reloadPlayer(at t: Double, play: Bool? = nil) {
@@ -169,17 +228,16 @@ struct TapeEditor: View {
             $0.clips[i].trimEnd = to < whole - 0.05 ? to : nil
         }
         // Watch the scene from its new start.
-        guard let tape = library.tape(tapeID), let i = tape.clips.firstIndex(where: { $0.id == id }) else { return }
-        let start = tape.clips[..<i].reduce(0.0) { $0 + $1.length }
+        guard let start = library.tape(tapeID)?.start(of: id) else { return }
         reloadPlayer(at: start, play: true)
     }
 
     private func add(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
-        let picked = library.clips.filter { ids.contains($0.id) }
         let wasEmpty = tape?.clips.isEmpty ?? true
+        let picked = library.clips.filter { ids.contains($0.id) }
         change(reload: true) { t in
-            t.clips.append(contentsOf: picked.filter { c in !t.clips.contains { $0.id == c.id } })
+            t.clips.append(contentsOf: picked.filter { c in !t.clips.contains { $0.sourceID == c.id } })
             if wasEmpty, let f = picked.first?.format { t.format = f }
         }
         if wasEmpty, label.isEmpty, let t = library.tape(tapeID) {
@@ -212,6 +270,28 @@ struct TapeEditor: View {
     }
 }
 
+/// The player pinned over its settings, or, on a wide screen, beside them.
+struct PlayerOver<Content: View>: View {
+    let player: LookPlayer
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        GeometryReader { geo in
+            let wide = geo.size.width > geo.size.height
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                LookPlayerView(player: player)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: wide ? geo.size.width * 0.52 : 620, maxHeight: wide ? .infinity : geo.size.height * 0.5)
+                content.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+    }
+}
+
 /// One scene in the running order: tap to watch it, the scissors to trim it.
 private struct SceneRow: View {
     let number: Int
@@ -221,6 +301,8 @@ private struct SceneRow: View {
     let jump: () -> Void
     let toggleTrim: () -> Void
     let trimmed: (Double, Double) -> Void
+    let splitAt: Double?
+    let split: () -> Void
     @State private var from: Double = 0
     @State private var to: Double = 0
 
@@ -233,13 +315,16 @@ private struct SceneRow: View {
                             .frame(width: 72, height: 54)
                             .clipShape(RoundedRectangle(cornerRadius: 4))
                             .overlay(RoundedRectangle(cornerRadius: 4)
-                                .strokeBorder(playing ? Color(red: 0.86, green: 0.1, blue: 0.08) : .clear, lineWidth: 2))
+                                .strokeBorder(playing ? Palette.amber : .clear, lineWidth: 2))
                         VStack(alignment: .leading, spacing: 3) {
                             Text("\(number). " + clip.recordedAt.formatted(date: .abbreviated, time: .shortened))
                                 .font(.subheadline.weight(.medium))
                                 .lineLimit(1)
                             HStack(spacing: 4) {
                                 Text(clip.length.counterText)
+                                if !clip.visibleMoments.isEmpty {
+                                    PenTick(color: Palette.amber).frame(width: 9, height: 10)
+                                }
                                 if clip.isTrimmed {
                                     Image(systemName: "scissors").imageScale(.small)
                                 }
@@ -262,7 +347,8 @@ private struct SceneRow: View {
                 Button(action: toggleTrim) {
                     Image(systemName: trimming ? "scissors.circle.fill" : "scissors")
                         .font(.title3)
-                        .frame(width: 36, height: 36)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(trimming ? "Done trimming" : "Trim")
@@ -280,6 +366,15 @@ private struct SceneRow: View {
                         to = b
                         trimmed(from, b)
                     }
+                    Button {
+                        split()
+                    } label: {
+                        Label(splitAt.map { "Split at \(($0 - clip.inPoint).counterText)" } ?? "Split where it's paused", systemImage: "square.split.2x1")
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(splitAt == nil)
+                    .accessibilityHint("Cuts the scene in two where the picture is now")
                 }
                 .onAppear {
                     from = clip.inPoint
@@ -325,11 +420,11 @@ private struct AddScenes: View {
                         .padding(.top, 80)
                         .padding(.horizontal, 30)
                 } else {
-                    ClipRoll(selection: $picked, pickOnly: true, taken: taken)
+                    ClipGrid(clips: library.clips, selection: $picked, choosing: true, taken: taken)
                         .padding(.bottom, 20)
                 }
             }
-            .background(Color.black)
+                        .background(Palette.charcoal)
             .navigationTitle("Add Videos")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

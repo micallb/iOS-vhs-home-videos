@@ -21,7 +21,7 @@ struct CamcorderView: View {
                    photos.keysUsable(in: size, controls: cam.machine.controls.count) {
                     VStack(spacing: 6) {
                         if size.height > size.width * 1.75 {
-                            Nameplate(onBody: false).padding(.top, 4)
+                            BagButton { Nameplate(onBody: false) }.padding(.top, 4)
                         }
                         MachineFace(photos: photos, machine: cam.machine, showMenu: showMenu, askDelete: { confirmDelete = true },
                                     lookThrough: lookThrough)
@@ -36,14 +36,14 @@ struct CamcorderView: View {
                                 MachineScreen().frame(width: max(panelW, 1)).contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 VStack(spacing: 8) {
                                     ControlPanel(vertical: true, showMenu: showMenu, askDelete: { confirmDelete = true })
-                                    Nameplate()
+                                    BagButton { Nameplate() }
                                 }
                             }
                         } else {
                             VStack(spacing: pad) {
                                 MachineScreen().contentShape(Rectangle()).onTapGesture(perform: lookThrough)
                                 ControlPanel(vertical: false, showMenu: showMenu, askDelete: { confirmDelete = true })
-                                Nameplate()
+                                BagButton { Nameplate() }
                             }
                         }
                     }
@@ -206,6 +206,14 @@ struct ControlPanel: View {
         }
     }
 
+    @ViewBuilder private var top: some View {
+        HStack(spacing: 14) {
+            StartStopButton()
+            ZoomRocker(vertical: true, showMenu: showMenu, askDelete: askDelete)
+        }
+        FormatSelector(vertical: false)
+    }
+
     @ViewBuilder private var camcorderControls: some View {
         let extra = cam.machine.controls.filter { !Self.onBody.contains($0) }
         let keys = ForEach(extra, id: \.self) { c in
@@ -214,15 +222,22 @@ struct ControlPanel: View {
             }
         }
         if vertical {
-            VStack(spacing: 14) {
-                HStack(spacing: 14) {
-                    StartStopButton()
-                    ZoomRocker(vertical: true, showMenu: showMenu, askDelete: askDelete)
+            // A phone on its side is short: there the tape door sits beside the keys.
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: 14) {
+                    top
+                    TapeDoor()
+                    Spacer(minLength: 0)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
                 }
-                FormatSelector(vertical: false)
-                if cam.format != .pocket { TapeDoor() }
-                Spacer(minLength: 0)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
+                VStack(spacing: 10) {
+                    top
+                    Spacer(minLength: 0)
+                    HStack(spacing: 12) {
+                        TapeDoor()
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 10) { keys }
+                    }
+                }
             }
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity)
@@ -332,7 +347,7 @@ struct TapeDoor: View {
         let tape = Tape(format: cam.format, minutes: cam.format.tapeLengths.first ?? 60, shell: 0)
         Button {
             if settings.haptics { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
-            cam.openShelf()
+            cam.openShelf(.tapes)
         } label: {
             VStack(spacing: 6) {
                 Text("EJECT \u{25B2}")
@@ -513,6 +528,8 @@ struct RubberButton: View {
     var body: some View {
         Button(action: action) {
             RubberKey(legend: legend, lit: lit)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(KeyPress())
         .accessibilityLabel(legend.capitalized)
@@ -565,6 +582,7 @@ extension Camcorder {
         switch c {
         case .date: return dateStamp
         case .selfie: return position == .front
+        case .light: return light
         case .night: return night
         case .fade: return fader != .off
         default: return nil

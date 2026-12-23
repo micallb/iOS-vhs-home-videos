@@ -9,7 +9,7 @@ import UIKit
 enum Relook {
     /// `from`/`to`: the part of the take to make, in seconds (nil: all of it).
     static func render(original: URL, look: ClipLook, recordedAt: Date, from: Double = 0, until end: Double? = nil, to out: URL,
-                       progress: @escaping (Double) -> Void = { _ in }) async -> Bool {
+                       stop: StopFlag = StopFlag(), progress: @escaping (Double) -> Void = { _ in }) async -> Bool {
         guard FileManager.default.fileExists(atPath: original.path) else { return false }
         let format = look.format ?? .minidv
         let asset = AVURLAsset(url: original)
@@ -26,7 +26,7 @@ enum Relook {
             DispatchQueue.global(qos: .userInitiated).async {
                 let ok = run(asset: asset, video: video, audio: audio, duration: duration, sampleRate: sampleRate,
                              format: format, look: look, log: log, recordedAt: recordedAt,
-                             from: from.isFinite ? max(from, 0) : 0, end: end, out: out, progress: progress)
+                             from: from.isFinite ? max(from, 0) : 0, end: end, out: out, stop: stop, progress: progress)
                 done.resume(returning: ok)
             }
         }
@@ -34,7 +34,7 @@ enum Relook {
 
     private static func run(asset: AVURLAsset, video: AVAssetTrack, audio: AVAssetTrack?, duration: Double,
                             sampleRate: Double, format: TapeFormat, look: ClipLook, log: TakeLog?,
-                            recordedAt: Date, from: Double, end: Double?, out: URL,
+                            recordedAt: Date, from: Double, end: Double?, out: URL, stop: StopFlag,
                             progress: @escaping (Double) -> Void) -> Bool {
         guard let renderer = LookRenderer(), let reader = try? AVAssetReader(asset: asset) else { return false }
         let videoOut = AVAssetReaderTrackOutput(track: video, outputSettings: [
@@ -83,11 +83,14 @@ enum Relook {
         }
         if audioIn == nil { audioOut = nil }
 
+        // When it was shot travels with the file (and nothing else does: no place, no phone).
+        writer.metadata = [Self.dateItem(recordedAt.addingTimeInterval(from))]
+
+        let until = end.map { $0.isFinite ? $0 : duration } ?? duration
         if from > 0 || end != nil {
-            let stop = end.map { $0.isFinite ? $0 : duration } ?? duration
-            if stop > from + 0.05 {
+            if until > from + 0.05 {
                 reader.timeRange = CMTimeRange(start: CMTime(seconds: from, preferredTimescale: 600),
-                                               end: CMTime(seconds: stop, preferredTimescale: 600))
+                                               end: CMTime(seconds: until, preferredTimescale: 600))
             }
         }
         guard reader.startReading() else { return false }
@@ -109,8 +112,10 @@ enum Relook {
         // Picture
         group.enter()
         let vq = DispatchQueue(label: "homegrain.relook.video")
+        let aq = DispatchQueue(label: "homegrain.relook.audio")
         videoIn.requestMediaDataWhenReady(on: vq) {
             while videoIn.isReadyForMoreMediaData, !state.videoDone {
+                if stop.isSet { state.fail() }
                 let next = state.takePending() ?? videoOut.copyNextSampleBuffer()
                 guard !state.broken, let sample = next, let pb = CMSampleBufferGetImageBuffer(sample) else {
                     state.videoDone = true
@@ -138,7 +143,8 @@ enum Relook {
                     state.fail()
                     continue
                 }
-                if duration > 0 { progress(min(s / duration, 1)) }
+                state.moved()
+                if until > from { progress(max(0, min((s - from) / (until - from), 1))) }
             }
         }
 
@@ -146,7 +152,6 @@ enum Relook {
         if let audioOut, let audioIn {
             group.enter()
             let fx = CamcorderAudio()
-            let aq = DispatchQueue(label: "homegrain.relook.audio")
             audioIn.requestMediaDataWhenReady(on: aq) {
                 while audioIn.isReadyForMoreMediaData, !state.audioDone {
                     guard !state.broken, let sample = audioOut.copyNextSampleBuffer() else {
@@ -156,15 +161,38 @@ enum Relook {
                         return
                     }
                     let sound = look.format == nil ? sample : (fx.process(sample, format: format) ?? sample)
-                    if !audioIn.append(sound) {
-                        state.fail()
-                    }
+                    if audioIn.append(sound) { state.moved() } else { state.fail() }
                 }
             }
         }
 
-        group.wait()
-        if state.broken || reader.status == .failed || writer.status == .failed {
+        // An input whose writer has failed is never asked for more, so waiting on the inputs
+        // alone could be for ever. Watch the work instead, and give up on it if it fails, is
+        // stopped, or stands still. (Counted in turns, not time: a phone asleep isn't a stall.)
+        var seen = -1, still = 0
+        while group.wait(timeout: .now() + 0.25) == .timedOut {
+            let n = state.count
+            still = n == seen ? still + 1 : 0
+            seen = n
+            guard state.broken || stop.isSet || writer.status != .writing || still >= 160 else { continue }
+            if !stop.isSet {
+                NSLog("Relook gave up after %d buffers: reader %d %@, writer %d %@, picture ready %d done %d, sound ready %d done %d", n,
+                      reader.status.rawValue, String(describing: reader.error), writer.status.rawValue, String(describing: writer.error),
+                      videoIn.isReadyForMoreMediaData ? 1 : 0, state.videoDone ? 1 : 0,
+                      audioIn?.isReadyForMoreMediaData == true ? 1 : 0, state.audioDone ? 1 : 0)
+            }
+            state.fail()
+            reader.cancelReading()
+            // On each input's own queue, so nothing is still being appended after this.
+            vq.sync {
+                if !state.videoDone { state.videoDone = true; group.leave() }
+            }
+            aq.sync {
+                if audioIn != nil, !state.audioDone { state.audioDone = true; group.leave() }
+            }
+            break
+        }
+        if state.broken || stop.isSet || reader.status == .failed || writer.status == .failed {
             reader.cancelReading()
             writer.cancelWriting()
             try? FileManager.default.removeItem(at: out)
@@ -179,6 +207,25 @@ enum Relook {
         }
         return true
     }
+
+    static func dateItem(_ date: Date) -> AVMetadataItem {
+        let item = AVMutableMetadataItem()
+        item.identifier = .quickTimeMetadataCreationDate
+        item.dataType = kCMMetadataBaseDataType_UTF8 as String
+        item.value = ISO8601DateFormatter().string(from: date) as NSString
+        return item
+    }
+}
+
+/// Asks work on other queues to stop.
+final class StopFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    var isSet: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return on
+    }
+    func set() { lock.lock(); on = true; lock.unlock() }
 }
 
 /// Where a re-render has got to, shared by its picture and sound queues. Each flag is
@@ -187,6 +234,7 @@ private final class RelookState: @unchecked Sendable {
     private let lock = NSLock()
     private var failed = false
     private var pending: CMSampleBuffer?
+    private var done = 0
     var videoDone = false
     var audioDone = false
 
@@ -199,6 +247,16 @@ private final class RelookState: @unchecked Sendable {
 
     func fail() {
         lock.lock(); failed = true; lock.unlock()
+    }
+
+    /// Buffers written so far, picture and sound.
+    var count: Int {
+        lock.lock(); defer { lock.unlock() }
+        return done
+    }
+
+    func moved() {
+        lock.lock(); done += 1; lock.unlock()
     }
 
     func takePending() -> CMSampleBuffer? {

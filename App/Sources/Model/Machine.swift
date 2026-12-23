@@ -14,6 +14,8 @@ enum ScreenKind {
 /// A control on a machine's body. Every one of them does something.
 enum Control: String {
     case record, zoomOut, zoomIn, date, selfie, eject, play, menu, night, fade, trash
+    /// The phone's own light. On no machine's body: it's a key of the full-screen finder.
+    case light
 
     /// What's printed beside it on a drawn body.
     var legend: String {
@@ -29,6 +31,7 @@ enum Control: String {
         case .night: return "NIGHT"
         case .fade: return "FADER"
         case .trash: return "DELETE"
+        case .light: return "LIGHT"
         }
     }
 
@@ -45,6 +48,7 @@ enum Control: String {
         case .night: return "Night mode"
         case .fade: return "Fader"
         case .trash: return "Delete last scene"
+        case .light: return "Light"
         }
     }
 }

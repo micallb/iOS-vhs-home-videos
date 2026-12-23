@@ -80,6 +80,20 @@ final class Camcorder {
     private(set) var position: AVCaptureDevice.Position = .back
     private(set) var cameraAccess: Access = .unknown
     private(set) var micAccess: Access = .unknown
+    /// The phone took the camera away: a call, or another app using it.
+    private(set) var interrupted = false
+    /// The camera in use has a light, and whether it's on.
+    private(set) var hasLight = false
+    private(set) var light = false
+    /// Focus and exposure are held where you pointed them.
+    private(set) var focusHeld = false
+    /// The take that just went into the camera, until it's been looked at or waved away.
+    private(set) var justShot: Clip?
+    /// Handed to someone else to film: only START/STOP, zoom and SELF are on the finder.
+    /// A convenience, not a lock.
+    var passing = false
+    /// Which part of the library is showing.
+    var section: LibrarySection = .recents
     /// Frames are flowing into the viewfinder.
     private(set) var live = false
     /// No camera or no GPU (the simulator, or a broken device).
@@ -99,6 +113,10 @@ final class Camcorder {
     @ObservationIgnored private let motionQueue = OperationQueue()
     @ObservationIgnored private var orientation: UIInterfaceOrientation = .portrait
     @ObservationIgnored private var wired = false
+    /// How many screens are playing video: the camera rests until they've all gone.
+    @ObservationIgnored private var resting = 0
+    @ObservationIgnored private var frameSize = CGSize.zero
+    @ObservationIgnored private var heat: NSObjectProtocol?
     @ObservationIgnored let library: TapeLibrary
     @ObservationIgnored let originals = OriginalRecorder()
     @ObservationIgnored let takeLog = TakeLogger()
@@ -129,6 +147,39 @@ final class Camcorder {
             $0.tweaks = tw
         }
         motionQueue.maxConcurrentOperationCount = 1
+        camera.onInterruption = { [weak self] on in self?.interruption(on) }
+        heat = NotificationCenter.default.addObserver(forName: ProcessInfo.thermalStateDidChangeNotification, object: nil,
+                                                      queue: .main) { [weak self] _ in
+            guard let self, ProcessInfo.processInfo.thermalState == .critical, self.recording else { return }
+            self.stopRecording()
+            self.flash("TOO HOT")
+        }
+    }
+
+    /// The camera was taken away or given back. A take that's running is closed properly
+    /// with everything up to there.
+    private func interruption(_ on: Bool) {
+        interrupted = on
+        if on {
+            let was = recording
+            stopRecording()
+            if was { flash("STOPPED") }
+            live = false
+        } else if resting == 0, cameraAccess == .granted, !broken {
+            live = true
+        }
+    }
+
+    /// A video is about to play: the camera rests, as it does for the TV. Every call is
+    /// matched by `endRest`; the camera wakes when the last one is done.
+    func beginRest() {
+        resting += 1
+        sleep()
+    }
+
+    func endRest() {
+        resting = max(resting - 1, 0)
+        wake()
     }
 
     /// Asks for the camera (and mic) if needed, then starts the viewfinder.
@@ -148,6 +199,8 @@ final class Camcorder {
             guard let self else { return }
             self.broken = !found
             guard found else { return }
+            self.camera.lookForLight { [weak self] has in self?.hasLight = has }
+            guard self.resting == 0 else { return }
             self.camera.start()
             self.live = true
         }
@@ -159,12 +212,17 @@ final class Camcorder {
         camera.stop()
         motion.stopGyroUpdates()
         live = false
+        light = false
+        zooming = 0
+        zoomTimer?.invalidate()
+        zoomTimer = nil
     }
 
     func wake() {
-        guard cameraAccess == .granted, !broken else { return }
+        guard resting == 0, cameraAccess == .granted, !broken else { return }
         camera.start()
         startMotion()
+        interrupted = false
         live = true
     }
 
@@ -172,9 +230,12 @@ final class Camcorder {
     func flipCamera() {
         guard cameraAccess == .granted, !recording else { return }
         position = position == .back ? .front : .back
+        light = false
+        focusHeld = false
         camera.configure(position: position, audio: micAccess == .granted) { [weak self] found in
             guard let self else { return }
             if !found { self.broken = true }
+            self.camera.lookForLight { [weak self] has in self?.hasLight = has }
             if self.zoom > 1 { self.camera.setZoom(CGFloat(self.zoom)) }
         }
     }
@@ -197,8 +258,9 @@ final class Camcorder {
         wired = true
         let look = self.look
         let originals = self.originals, takeLog = self.takeLog
-        camera.onVideo = { sample in
+        camera.onVideo = { [weak self] sample in
             guard let pb = CMSampleBufferGetImageBuffer(sample) else { return }
+            self?.noteFrame(CGSize(width: CVPixelBufferGetWidth(pb), height: CVPixelBufferGetHeight(pb)))
             let time = CMSampleBufferGetPresentationTimeStamp(sample)
             let input = look.current
             if originals.isActive {
@@ -214,6 +276,10 @@ final class Camcorder {
             }
             originals.appendAudio(sample)
         }
+    }
+
+    private func noteFrame(_ s: CGSize) {
+        rateLock.lock(); frameSize = s; rateLock.unlock()
     }
 
     private func noteMicRate(_ r: Double) {
@@ -236,7 +302,8 @@ final class Camcorder {
     /// The pocket camera's memory: minutes of video the phone has room for.
     var memoryMinutes: Int? {
         guard let free = TapeLibrary.freeSpace else { return nil }
-        let bytesPerMinute = 1_600_000.0 / 8 * 60
+        // What the originals really take, not what the pocket camera's own files would have.
+        let bytesPerMinute = OriginalRecorder.usualBitrate / 8 * 60
         let m = Double(max(free - Self.reserve, 0)) / bytesPerMinute
         guard m.isFinite else { return nil }
         return min(Int(m), 999)
@@ -245,10 +312,15 @@ final class Camcorder {
     /// Set by the cassette door: time to look at what's been shot, and make tapes of it.
     var wantsShelf = false
 
-    func openShelf() {
+    func openShelf(_ to: LibrarySection = .tapes) {
         guard !recording, !finishing else { return }
+        section = to
+        justShot = nil
         wantsShelf = true
     }
+
+    /// Put the note about the last take away.
+    func dismissJustShot() { justShot = nil }
 
     /// Below this much room on the phone, the camcorder won't start a take.
     private static let reserve: Int64 = 300_000_000
@@ -272,13 +344,20 @@ final class Camcorder {
             flash(format == .pocket ? "MEMORY FULL" : "TAPE END")
             return
         }
+        justShot = nil
         let original = UUID().uuidString + "-original.mov"
         let rate = micAccess == .granted ? currentMicRate : nil
         originals.start(url: TapeLibrary.clipFolder.appendingPathComponent(original), sampleRate: rate)
         takeLog.begin()
         var t = tweaks.safe
         t.stamp = dateStamp
-        take = (original, format, machine.id, ClipLook(format: format, tweaks: t), Date())
+        let started = Date(), shotLook = ClipLook(format: format, tweaks: t)
+        take = (original, format, machine.id, shotLook, started)
+        TakeNote(clip: Clip(file: original, duration: 0, recordedAt: started, format: format, machine: machine.id,
+                            original: original, look: shotLook))
+            .write(for: TapeLibrary.clipFolder.appendingPathComponent(original))
+        camera.holdRotation(true)
+        ScreenTurn.hold(true)
         elapsed = 0
         recording = true
         if fader == .armed {
@@ -301,26 +380,50 @@ final class Camcorder {
         let current = take
         take = nil
         finishing = true
+        camera.holdRotation(false)
+        ScreenTurn.hold(false)
         // Leaving the app mid-take still gets the file closed properly.
         let bg = UIApplication.shared.beginBackgroundTask(withName: "finish take", expirationHandler: nil)
         let log = takeLog.end()
         originals.stop { [weak self] ok, seconds in
-            if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) }
-            guard let self else { return }
-            self.finishing = false
-            self.elapsed = 0
-            guard let current else { return }
+            func letGo() { if bg != .invalid { UIApplication.shared.endBackgroundTask(bg) } }
+            guard let self, let current else {
+                self?.finishing = false
+                letGo()
+                return
+            }
             let url = TapeLibrary.clipFolder.appendingPathComponent(current.original)
-            guard ok, seconds >= 0.3 else {
+            if ok, seconds < 0.3 {
+                // START/STOP pressed twice: nothing was filmed.
                 try? FileManager.default.removeItem(at: url)
+                TakeNote.remove(for: url)
+                self.finishing = false
+                self.elapsed = 0
+                letGo()
                 return
             }
             if let data = try? JSONEncoder().encode(log) {
                 try? data.write(to: TakeLog.url(for: url), options: .atomic)
             }
-            self.library.add(Clip(file: current.original, duration: seconds, recordedAt: current.started,
-                                  format: current.format, machine: current.machine,
-                                  original: current.original, look: current.look))
+            Task { @MainActor in
+                defer { letGo() }
+                // It's only a video once it opens as one.
+                let real = await TapeLibrary.playableLength(of: url)
+                self.finishing = false
+                self.elapsed = 0
+                guard let real else {
+                    // Whatever is there stays on the phone, and is tried again next time.
+                    if !FileManager.default.fileExists(atPath: url.path) { TakeNote.remove(for: url) }
+                    self.flash("NOT RECORDED")
+                    return
+                }
+                let clip = Clip(file: current.original, duration: ok ? min(seconds, real) : real, recordedAt: current.started,
+                                format: current.format, machine: current.machine,
+                                original: current.original, look: current.look)
+                if self.library.add(clip) { TakeNote.remove(for: url) }
+                if !ok { self.flash("CUT SHORT") }
+                self.justShot = clip
+            }
         }
     }
 
@@ -328,6 +431,10 @@ final class Camcorder {
         guard recording, let current = take else { return }
         let e = Date().timeIntervalSince(current.started)
         elapsed = e.isFinite ? max(e, 0) : 0
+        if originals.hasFailed {
+            stopRecording()
+            return
+        }
         // The phone filling up ends the take, the way the end of the tape would.
         if Int(elapsed) % 10 == 0, let free = TapeLibrary.freeSpace, free < Self.reserve / 3 {
             stopRecording()
@@ -360,6 +467,28 @@ final class Camcorder {
         guard z != zoom else { return }
         zoom = z
         camera.setZoom(CGFloat(z))
+    }
+
+    /// Pinching the picture zooms too, with the same limits as the rocker.
+    func setZoom(_ z: Double) {
+        guard live, z.isFinite else { return }
+        zoom = max(1, min(z, maxZoom))
+        camera.setZoom(CGFloat(zoom))
+    }
+
+    /// Holds focus and exposure on a point of the picture (0–1 from its top left), or lets
+    /// them go again if they're held.
+    func toggleFocus(at point: CGPoint) {
+        guard live else { return }
+        rateLock.lock()
+        let size = frameSize
+        rateLock.unlock()
+        camera.holdFocus(at: focusHeld ? nil : point, frame: size) { [weak self] held in self?.focusHeld = held }
+    }
+
+    func toggleLight() {
+        guard live, hasLight else { return }
+        camera.setLight(!light) { [weak self] on in self?.light = on }
     }
 
     func toggleNight() {

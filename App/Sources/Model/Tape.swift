@@ -37,6 +37,21 @@ struct Clip: Codable, Identifiable, Hashable {
     /// How long it runs on the tape, trims and all.
     var length: Double { max(outPoint - inPoint, 0) }
     var isTrimmed: Bool { inPoint > 0.01 || outPoint < whole - 0.01 }
+
+    /// Set on a scene cut out of a video on a tape: the video in the camera it came from.
+    /// (A split scene needs its own id, but shares its video's file, look and moments.)
+    var source: UUID?
+    var sourceID: UUID { source ?? id }
+
+    /// Moments marked while watching, in seconds into the video itself: trimming, splitting
+    /// or moving a scene never shifts them.
+    var moments: [Double]?
+    /// Every mark, in order.
+    var allMoments: [Double] { (moments ?? []).filter { $0.isFinite && $0 >= 0 && $0 <= whole }.sorted() }
+    /// The marks inside what plays of this scene.
+    var visibleMoments: [Double] { allMoments.filter { $0 >= inPoint - 0.001 && $0 <= outPoint + 0.001 } }
+    /// Marks kept, but trimmed off this scene.
+    var hiddenMoments: Int { allMoments.count - visibleMoments.count }
 }
 
 /// A cassette made up from clips (for the pocket camera, a memory card).
@@ -70,6 +85,55 @@ struct Tape: Codable, Identifiable, Hashable {
         guard longest > 0, running.isFinite else { return 1 }
         return max(1, Int((running / longest).rounded(.up)))
     }
+    /// Where a scene starts, in seconds into the tape.
+    func start(of id: UUID) -> Double? {
+        guard let i = clips.firstIndex(where: { $0.id == id }) else { return nil }
+        return clips[..<i].reduce(0) { $0 + $1.length }
+    }
+    /// The scene playing at `t`, and how far into its video that is.
+    func scene(at t: Double) -> (index: Int, seconds: Double)? {
+        guard t.isFinite else { return nil }
+        var start = 0.0
+        for (i, c) in clips.enumerated() {
+            if t < start + c.length || i == clips.count - 1 {
+                return (i, min(c.inPoint + max(t - start, 0), c.outPoint))
+            }
+            start += c.length
+        }
+        return nil
+    }
+
+    /// The shortest a scene can be cut to, in seconds.
+    static let shortest = 0.5
+
+    /// Cuts a scene in two at `seconds` into its video. Nothing is removed: both halves
+    /// play the same file. False when either half would be too short.
+    mutating func split(_ id: UUID, at seconds: Double) -> Bool {
+        guard seconds.isFinite, let i = clips.firstIndex(where: { $0.id == id }) else { return false }
+        let c = clips[i]
+        guard seconds - c.inPoint >= Self.shortest, c.outPoint - seconds >= Self.shortest else { return false }
+        var second = c
+        second.id = UUID()
+        second.source = c.sourceID
+        second.trimStart = seconds
+        clips[i].trimEnd = seconds
+        clips.insert(second, at: i + 1)
+        return true
+    }
+
+    /// Moves a scene one place (or to either end), for when dragging isn't an option.
+    mutating func move(_ id: UUID, to index: Int) {
+        guard let i = clips.firstIndex(where: { $0.id == id }) else { return }
+        let c = clips.remove(at: i)
+        clips.insert(c, at: max(0, min(index, clips.count)))
+    }
+
+    /// When its scenes were shot, first to last.
+    var shot: ClosedRange<Date>? {
+        guard let a = clips.map(\.recordedAt).min(), let b = clips.map(\.recordedAt).max() else { return nil }
+        return a...b
+    }
+
     var remaining: Double { max(capacity - used, 0) }
     var isFull: Bool { remaining < 1 }
 }

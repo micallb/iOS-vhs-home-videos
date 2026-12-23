@@ -22,6 +22,49 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
     private var rotationWatch: NSKeyValueObservation?
     private var watchedDevice: AVCaptureDevice?
 
+    /// While a take runs the picture keeps the way up it started with: a file can't change
+    /// shape halfway, and frames of another shape would be lost (session queue).
+    private var held = false
+    /// The angle frames are turned by now, and their size, for finding a point in the scene.
+    private let pointLock = NSLock()
+    private var pointAngle: CGFloat = 90
+    private var watches: [NSObjectProtocol] = []
+
+    /// Main queue: the camera was taken away (a call, another app) or given back.
+    var onInterruption: ((Bool) -> Void)?
+
+    override init() {
+        super.init()
+        let nc = NotificationCenter.default
+        watches = [
+            nc.addObserver(forName: .AVCaptureSessionWasInterrupted, object: session, queue: .main) { [weak self] _ in
+                self?.onInterruption?(true)
+            },
+            nc.addObserver(forName: .AVCaptureSessionInterruptionEnded, object: session, queue: .main) { [weak self] _ in
+                self?.onInterruption?(false)
+            },
+            nc.addObserver(forName: .AVCaptureSessionRuntimeError, object: session, queue: .main) { [weak self] _ in
+                // The system's media services fell over: end what's running, then start again.
+                self?.onInterruption?(true)
+                self?.start()
+                self?.sessionQueue.async {
+                    let running = self?.session.isRunning ?? false
+                    if running { DispatchQueue.main.async { self?.onInterruption?(false) } }
+                }
+            },
+        ]
+    }
+
+    deinit { watches.forEach(NotificationCenter.default.removeObserver) }
+
+    /// Keeps the picture the way up it is while `on`, and catches up with the phone after.
+    func holdRotation(_ on: Bool) {
+        sessionQueue.async { [self] in
+            held = on
+            if !on { applyConnection() }
+        }
+    }
+
     /// Set before `start()`; called on the capture queues.
     var onVideo: ((CMSampleBuffer) -> Void)?
     var onAudio: ((CMSampleBuffer) -> Void)?
@@ -163,13 +206,80 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
         }
     }
 
+    // MARK: Focus, exposure and the light
+
+    /// Focuses and sets the exposure for one point of the picture and keeps them there; nil
+    /// goes back to automatic. `point` is in the 4:3 picture, 0–1 from its top left. `done`
+    /// (main queue) gets whether they're now held.
+    func holdFocus(at point: CGPoint?, frame: CGSize, done: @escaping (Bool) -> Void) {
+        sessionQueue.async { [self] in
+            guard let device = videoInput?.device, (try? device.lockForConfiguration()) != nil else {
+                return DispatchQueue.main.async { done(false) }
+            }
+            var held = false
+            if let point {
+                pointLock.lock()
+                let angle = pointAngle
+                pointLock.unlock()
+                let p = PicturePoint.onSensor(point, frame: frame, angle: Int(angle), mirrored: position == .front)
+                if device.isFocusPointOfInterestSupported, device.isFocusModeSupported(.autoFocus) {
+                    device.focusPointOfInterest = p
+                    device.focusMode = .autoFocus
+                    held = true
+                }
+                if device.isExposurePointOfInterestSupported, device.isExposureModeSupported(.autoExpose) {
+                    device.exposurePointOfInterest = p
+                    device.exposureMode = .autoExpose
+                    held = true
+                }
+            } else {
+                let middle = CGPoint(x: 0.5, y: 0.5)
+                if device.isFocusPointOfInterestSupported { device.focusPointOfInterest = middle }
+                if device.isExposurePointOfInterestSupported { device.exposurePointOfInterest = middle }
+                if device.isFocusModeSupported(.continuousAutoFocus) { device.focusMode = .continuousAutoFocus }
+                if device.isExposureModeSupported(.continuousAutoExposure) { device.exposureMode = .continuousAutoExposure }
+            }
+            device.unlockForConfiguration()
+            DispatchQueue.main.async { done(held) }
+        }
+    }
+
+    /// Whether the camera in use has a light (main queue).
+    func lookForLight(_ done: @escaping (Bool) -> Void) {
+        sessionQueue.async { [self] in
+            let has = videoInput?.device.hasTorch ?? false
+            DispatchQueue.main.async { done(has) }
+        }
+    }
+
+    /// The light on or off; `done` (main queue) gets how it really ended up.
+    func setLight(_ on: Bool, done: @escaping (Bool) -> Void) {
+        sessionQueue.async { [self] in
+            var lit = false
+            if let device = videoInput?.device, device.hasTorch, (try? device.lockForConfiguration()) != nil {
+                if on, device.isTorchAvailable, device.isTorchModeSupported(.on) {
+                    device.torchMode = .on
+                    lit = true
+                } else {
+                    device.torchMode = .off
+                }
+                device.unlockForConfiguration()
+            }
+            DispatchQueue.main.async { done(lit) }
+        }
+    }
+
     private func applyConnection() {
         guard let c = videoOutput.connection(with: .video) else { return }
+        if held { return }
         if let r = rotation, c.isVideoRotationAngleSupported(r) {
             c.videoRotationAngle = r
         } else if c.isVideoOrientationSupported {
             c.videoOrientation = orientation
         }
+        pointLock.lock()
+        pointAngle = c.videoRotationAngle
+        pointLock.unlock()
         if c.isVideoMirroringSupported {
             c.automaticallyAdjustsVideoMirroring = false
             c.isVideoMirrored = position == .front
@@ -211,6 +321,29 @@ final class CameraController: NSObject, AVCaptureVideoDataOutputSampleBufferDele
             onVideo?(sampleBuffer)
         } else {
             onAudio?(sampleBuffer)
+        }
+    }
+}
+
+/// Finds the spot on the sensor behind a spot in the picture.
+enum PicturePoint {
+    /// `p` is in the 4:3 picture (0–1 from the top left), which is the middle of a frame of
+    /// size `frame`, itself the sensor's picture turned clockwise by `angle` degrees and, on
+    /// the front camera, mirrored.
+    static func onSensor(_ p: CGPoint, frame: CGSize, angle: Int, mirrored: Bool) -> CGPoint {
+        func unit(_ v: CGFloat) -> CGFloat { v.isFinite ? max(0, min(v, 1)) : 0.5 }
+        var x = unit(p.x), y = unit(p.y)
+        if frame.width > 1, frame.height > 1 {
+            let w = min(frame.width, frame.height * 4 / 3), h = w * 3 / 4
+            x = 0.5 + (x - 0.5) * w / frame.width
+            y = 0.5 + (y - 0.5) * h / frame.height
+        }
+        if mirrored { x = 1 - x }
+        switch ((angle % 360) + 360) % 360 {
+        case 90: return CGPoint(x: y, y: 1 - x)
+        case 180: return CGPoint(x: 1 - x, y: 1 - y)
+        case 270: return CGPoint(x: 1 - y, y: x)
+        default: return CGPoint(x: x, y: y)
         }
     }
 }

@@ -85,6 +85,8 @@ struct ViewfinderOSD: View {
                     .accessibilityHint("Opens Settings to let the camcorder use the camera")
             } else if cam.broken {
                 warning("NO CAMERA", dot: dot)
+            } else if cam.interrupted {
+                warning("CAMERA IN USE", dot: dot)
             } else if cam.live {
                 VStack(spacing: 0) {
                     HStack(alignment: .top) {
@@ -101,6 +103,9 @@ struct ViewfinderOSD: View {
                         VStack(alignment: .leading, spacing: dot * 3) {
                             if cam.fader == .armed {
                                 PixelText("FADER", dot: dot).opacity(blink ? 1 : 0.3)
+                            }
+                            if cam.focusHeld {
+                                PixelText("FOCUS LOCK", dot: dot)
                             }
                             if cam.night {
                                 PixelText("NIGHT", dot: dot, color: Color(red: 0.6, green: 1, blue: 0.6))

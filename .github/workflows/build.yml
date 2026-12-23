@@ -26,6 +26,72 @@ env:
   VERSION: "0.2.${{ github.run_number }}"
 
 jobs:
+  test:
+    runs-on: xcode-27
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [LibraryTests, ExportTests, ScreenTests]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select newest Xcode 27
+        run: |
+          XC=$(ls -d /Applications/Xcode_27*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      # Newer runner images leave the Metal compiler out of Xcode; the look shaders need it.
+      - name: Metal toolchain
+        run: xcrun metal --version >/dev/null 2>&1 || sudo xcodebuild -downloadComponent MetalToolchain
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Test (simulator)
+        env:
+          TEST_RUNNER_SNAPSHOT_DIR: /tmp/homegrain-snapshots
+        run: |
+          set -o pipefail
+          mkdir -p /tmp/homegrain-snapshots
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,re,sys
+          d=json.load(sys.stdin)['devices']
+          c=[([int(n) for n in re.findall(r'\d+',m[1])],x['udid']) for k,v in d.items() if (m:=re.search(r'\.iOS-(\d+(?:-\d+)*)',k)) for x in v if x['name'].startswith('iPhone')]
+          print(max(c)[1] if c else '')")
+          [ -n "$UDID" ] || { echo "error: no iPhone simulator on this runner"; exit 1; }
+          xcodebuild test -project Homegrain.xcodeproj -scheme Homegrain -configuration Debug \
+            -destination "id=$UDID" -only-testing:HomegrainTests/${{ matrix.suite }} -derivedDataPath build-test CODE_SIGN_IDENTITY="-" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
+            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|Relook gave up|Still made|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" build.log
+
+      - name: Screens for looking over
+        if: always() && matrix.suite == 'ScreenTests'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Homegrain-screens
+          path: /tmp/homegrain-snapshots
+          if-no-files-found: ignore
+
+      - name: Publish failure log
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build.log
+          { grep -nE "error:|fatal error" build.log | head -300
+            echo "----- asset catalog / crashes"
+            grep -nE -B4 -A30 "actool|Terminating app|uncaught exception|NSInternalInconsistency" build.log | grep -v "DVTAssertions\|SimDevice native architecture\|^[0-9]*-Object:\|^[0-9]*-Method:\|^[0-9]*-Thread:\|^[0-9]*-Please file" | head -250
+            echo "----- tail"; tail -n 200 build.log | grep -v "SimDevice native architecture"; } > errors.txt || true
+          gh release delete ci-log -y --cleanup-tag || true
+          gh release create ci-log errors.txt --prerelease --target "$GITHUB_SHA" \
+            --title "CI log (last failed build or test)" --notes "Build failed at ${GITHUB_SHA}. See errors.txt."
+
   build:
     runs-on: xcode-27
     steps:
@@ -37,6 +103,10 @@ jobs:
           sudo xcode-select -s "$XC"
           xcodebuild -version
           xcodebuild -showsdks | grep -i iphoneos
+
+      # Newer runner images leave the Metal compiler out of Xcode; the look shaders need it.
+      - name: Metal toolchain
+        run: xcrun metal --version >/dev/null 2>&1 || sudo xcodebuild -downloadComponent MetalToolchain
 
       - name: Generate Xcode project
         run: |
@@ -70,10 +140,38 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Homegrain-ipa
-          path: dist/Homegrain.ipa
+          path: |
+            dist/Homegrain.ipa
+            dist/icon.png
+
+      - name: Publish failure log
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          touch build.log
+          { grep -nE "error:|fatal error" build.log | head -300
+            echo "----- asset catalog / crashes"
+            grep -nE -B4 -A30 "actool|Terminating app|uncaught exception|NSInternalInconsistency" build.log | grep -v "DVTAssertions\|SimDevice native architecture\|^[0-9]*-Object:\|^[0-9]*-Method:\|^[0-9]*-Thread:\|^[0-9]*-Please file" | head -250
+            echo "----- tail"; tail -n 200 build.log | grep -v "SimDevice native architecture"; } > errors.txt || true
+          gh release delete ci-log -y --cleanup-tag || true
+          gh release create ci-log errors.txt --prerelease --target "$GITHUB_SHA" \
+            --title "CI log (last failed build)" --notes "Build failed at ${GITHUB_SHA}. See errors.txt."
+
+  # Only a build that passed every test is published.
+  release:
+    needs: [test, build]
+    runs-on: xcode-27
+    if: "!contains(github.event.head_commit.message, '[no release]') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'main' || github.ref_name == 'claude/blissful-knuth-ywr1bd')))"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: Homegrain-ipa
+          path: dist
 
       - name: Publish release + SideStore source
-        if: "!contains(github.event.head_commit.message, '[no release]') && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref_name == github.event.repository.default_branch || github.ref_name == 'main' || github.ref_name == 'claude/blissful-knuth-ywr1bd')))"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -91,17 +189,3 @@ jobs:
 
           $NOTES" --target "$GITHUB_SHA" --latest
           gh release delete ci-log -y --cleanup-tag || true
-
-      - name: Publish failure log
-        if: failure() && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          touch build.log
-          { grep -nE "error:|fatal error" build.log | head -300
-            echo "----- asset catalog / crashes"
-            grep -nE -B4 -A30 "actool|Terminating app|uncaught exception|NSInternalInconsistency" build.log | grep -v "DVTAssertions\|SimDevice native architecture\|^[0-9]*-Object:\|^[0-9]*-Method:\|^[0-9]*-Thread:\|^[0-9]*-Please file" | head -250
-            echo "----- tail"; tail -n 200 build.log | grep -v "SimDevice native architecture"; } > errors.txt || true
-          gh release delete ci-log -y --cleanup-tag || true
-          gh release create ci-log errors.txt --prerelease --target "$GITHUB_SHA" \
-            --title "CI log (last failed build)" --notes "Build failed at ${GITHUB_SHA}. See errors.txt."
