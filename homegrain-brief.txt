@@ -1,0 +1,183 @@
+HOMEGRAIN: WHAT THE APP IS, WHAT IT DOES TODAY, AND WHERE IT'S HEADED
+(Brief for defining Homegrain's vibe, style language and website. Current as of build 0.2.25, December 2026.)
+
+
+1. IN ONE LINE
+--------------
+Homegrain is an iPhone camcorder for home movies. You pick a camcorder from the late '80s to 2009, shoot with it, and your videos look and sound like real VHS-C, Hi8, MiniDV or a 2009 pocket flip-camera. You then put the scenes together into tapes that sit on a wooden shelf and play back on an old CRT television.
+
+It is the sibling of Spindle, a cassette-tape player app by the same maker, and it is built the same way and in the same spirit: a real object you hold and use, not an app with a filter on it.
+
+
+2. THE CORE IDEA AND FEEL
+-------------------------
+- It's the camcorder, not a filter app. The screen is the machine: its body, its rubber keys, its viewfinder, its tape door, its REC lamp. You never see "apps" UI where the object could do the job.
+- Everything on screen must look like part of the object. There are no captions explaining the effect, no "this is what it would have looked like", no labels describing the filter and no fake buttons. If something looks pressable, it works.
+- The machines are modelled on real, much-loved camcorders but debadged: no real brand names or logos anywhere, in the app, the art or the marketing. Each machine keeps its real shape, materials, colours, key layout and quirks, with our own plain names ("Palm", "Vision", "Pocket Z"). Functional markings stay: START/STOP, W/T, FADER, DATE, EJECT, PLAY, battery symbols.
+- Your real footage is never thrown away. The camera always records a full-quality original. The retro look is a live, changeable filter on top of it, and it's baked in only when you choose to save it out to Photos.
+- It's warm and domestic: home movies, birthdays, the garden, the beach, kids, the family dog. It's nostalgia for the feeling of the family camcorder, the cassette with a handwritten label, and watching tapes on the TV, not irony or glitch-art.
+- Tactile and physical: haptics on key presses, light on the bodies that follows the phone's tilt, keys that latch, a sliding format switch with detents.
+- Photoreal where art exists, convincingly drawn where it doesn't. Every surface is drawn in code so the app works with no images at all, and each can be replaced by a studio-photographed asset (generated from prompts). Parts that move or light up stay live: the picture, keys, REC lamp, counter, handwriting and TV tube.
+- Stable and respectful: it asks for camera, mic and Photos access before using them, and it has no AI image generation and no cloud. Everything stays on the phone.
+
+
+3. THE FORMATS (FOUR "TAPES")
+-----------------------------
+Each format has its own picture character, frame size, date stamp style, sound and cassette lengths.
+
+VHS-C (640x480)
+- Soft, smeary colour that bleeds sideways and lags behind edges.
+- Noise, a head-switching band at the bottom, gentle wobble and occasional dropouts.
+- Warm, slightly lifted blacks and blooming highlights.
+- Big chunky date stamp, bottom left: "PM 4:12" / "JUN. 3 1994".
+- Cassettes: 20, 30 or 40 minutes.
+
+Hi8 (720x540)
+- Cleaner and sharper than VHS-C, but still analog: less smear, a warmer, richer palette, light noise.
+- Date stamp bottom right.
+- Cassettes: 60, 90 or 120 minutes.
+
+MiniDV, shown as "DV" (720x540)
+- Digital tape: crisp, cool-leaning colour and interlace.
+- Slight block softening, almost no noise.
+- Date stamp bottom right with seconds.
+- Cassettes: 60 or 80 minutes.
+
+POCKET, the 2009 pocket flip-camera (640x480)
+- Over-sharpened, crunchy compression and blown highlights, punchy saturation.
+- Rolling-shutter jello when you pan.
+- Orange digital date stamp: "'09 6 3".
+- "Tapes" are memory cards: 60 or 120 minutes.
+
+Every format also gives the sound a camcorder character: summed to mono, a narrowed frequency range, an automatic gain control that pumps, a little motor hum and tape hiss.
+
+
+4. THE MACHINES (12 CAMCORDERS, ALL DEBADGED)
+---------------------------------------------
+Picked from a "camera bag" in the menu. Picking a machine also picks its format. Each works the way the real one did: its own keys, a zoom rocker, a fader on some, NightShot-style infrared night mode on the late-'90s ones, and a black-and-white tube viewfinder on the early ones.
+
+VHS-C
+- Shoulder C (1984): big shoulder-mount, black-and-white eyepiece, red/orange pinstripe.
+- Palm (1991): compact black palm camcorder, mono eyepiece, fader.
+- Compact (1993): dark grey with a blue stripe, mono eyepiece, fader.
+
+Hi8 / 8mm
+- Passport (1989): tiny black travel camcorder, mono eyepiece.
+- Big View (1992): the first big built-in LCD screen, self-shooting (screen turns around).
+- Vision (1999): silver-grey, flip-out LCD, night mode, fader.
+
+MiniDV
+- VX (1995): the black prosumer machine with a colour eyepiece, fader.
+- Upright (1999): silver vertical-style MiniDV, LCD, night mode.
+- Indie 24 (2002): black indie-film MiniDV with a red stripe, LCD, fader.
+
+Pocket cameras
+- Pocket (2007): glossy white.
+- Pocket Slim (2008): glossy black.
+- Pocket Z (2009): deep red.
+The pocket cameras have the classic + / ▶ ● trash / − button cross and a memory counter in minutes instead of a tape counter.
+
+Controls that exist across the machines: START/STOP (record), W/T zoom (held), DATE (stamp on/off), SELF (front camera), FADER (fade in from black or out to black), NIGHT, EJECT (opens the shelf), PLAY, MENU, DELETE (the pocket camera's trash key: deletes the last scene after asking).
+
+The viewfinder on-screen display is drawn in a pixel font, as camcorders did: REC / STBY, the blinking FADER, NIGHT in green, MIC OFF, the tape counter (0:12:34) or "48MIN" left on the pocket, the zoom scale while zooming, a battery symbol from the phone's real battery, and warnings like CAMERA OFF. The OSD is only on the screen, never on the recording; only the date stamp goes onto the tape, as on the real thing.
+
+
+5. WHAT YOU CAN DO TODAY
+------------------------
+SHOOTING
+- The app opens with the camcorder at your eye: the picture fills the phone, START/STOP and zoom under your thumb, and the machine's other keys beside them. Tap the picture to step back and see the whole camcorder.
+- You can record any time. No tape needs to be inserted; clips go into the camera roll.
+- What you see while shooting is the live look, rendered on the GPU in real time.
+- Each format has a menu of look adjustments: wear, colour bleed, softness, colour, warmth and the date stamp. A live preview sits pinned at the top while you adjust.
+- It works with the front or back camera, zoom, fader and night mode, and keeps the picture upright however the phone is turned or opened.
+
+THE CAMERA ROLL ("everything you've shot")
+- All your clips, grouped by format, as thumbnails that show their current look.
+- Choose clips to PLAY them on the TV, change their LOOK, SAVE them to Photos (with the look, or the full-quality original), DELETE them, or MAKE TAPE.
+- Change any clip's look at any time: a different format entirely, adjusted sliders, or "original" (no look). The clip plays pinned at the top while you change it, with the new look and sound live.
+
+MAKING TAPES (THE TAPE EDITOR, NEW IN 0.2.25)
+- MAKE TAPE (from chosen clips) or NEW TAPE (empty) opens a tape you put together.
+- The tape plays at the top the whole time, look and camcorder sound included.
+- Scenes are listed underneath:
+  - Tap to play from a scene.
+  - Hold and drag to reorder.
+  - Swipe to remove.
+  - Use the scissors to trim a scene's start and end.
+  - "Add Videos" pulls in more from the camera roll.
+- Set the label and tape format. It tells you what it fits on, e.g. "fits a 30-min VHS-C tape".
+- Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of the shelf, shown as cards with the first scene and a handwritten label.
+- "Put on Shelf" finishes the tape. If it runs longer than the format's longest cassette, it goes onto several, labelled (1), (2)…
+- Finished tapes can be opened again with EDIT.
+
+THE SHELF
+- Finished tapes stand on wooden shelves, spines out, one plank per format, each with its handwritten label and a shell colour.
+- Tap a spine to take the tape down. You see the cassette face with a label you can write on, and the case's index card listing each scene's date and length in handwriting.
+- From there: PLAY, EDIT, SAVE (the whole tape to Photos as one movie with its look), or ERASE.
+
+THE TV
+- Tapes play on a drawn 1990s CRT television: curved glass, scanlines, glow and the power-on line.
+- A video deck sits underneath with REW / PLAY / PAUSE / FF / STOP keys and a display window.
+- The look and the camcorder sound are applied live during playback.
+
+SAVING OUT
+- Saving to Photos bakes the look into a fresh copy, or saves the untouched original.
+- Whole tapes save as one joined movie, trims included.
+
+SETTINGS
+- Camera bag (pick a machine).
+- Live look adjustments.
+- Layout for the foldable iPhone ("iPhone Duo"): folded, it's the camcorder alone. Opened, the shelf and the camcorder sit side by side on one continuous table surface with no seam at the hinge.
+- App icon picker: choose among alternate homescreen icons, such as the classic palm camcorder, Hi8 with an open LCD, a silver MiniDV, a white pocket cam, a shoulder rig, a VHS-C tape with a felt-tip label, a tape in its adapter, looking into a viewfinder, an eyecup, a lens with coating flare, a small CRT TV and a night-vision green version.
+- Haptics.
+- "Light follows tilt".
+
+
+6. VISUAL LANGUAGE SO FAR (WHAT'S ALREADY ESTABLISHED IN THE APP AND ITS ART PROMPTS)
+------------------------------------------------------------------------------------
+- Materials:
+  - Moulded consumer plastic with faint injection-mould texture.
+  - Rubber keys, brushed metal and knurled slider caps.
+  - Ribbed rubber eyecups and glossy LCD bezels.
+  - Coloured pinstripes moulded into bodies.
+- The room: a wooden table the camcorder sits on, a dark wooden tape shelf with oiled planks, a moulded TV cabinet and a video deck front panel.
+- Paper and handwriting: cream cassette labels and index cards written in a blue felt-tip handwriting face (Noteworthy), with a red rule line on the index card.
+- Colour accents: camcorder REC red (#DB1A14-ish) is the one strong accent: the REC lamp, the record button ring and NEW TAPE. Everything else is the colours of the objects themselves (black, gunmetal, silver, white, deep red bodies, warm wood).
+- Type on the machines: small condensed heavy caps for key legends (START/STOP, MENU, EJECT), and pixel/character-generator fonts for anything a camcorder's screen would show.
+- Photography style for all art: real studio product photography of late-'80s–2000s consumer video gear. Orthographic, straight-on, one soft key light from the upper left. Real, not CGI-glossy, with tiny believable imperfections. No text, logos or brands.
+- App icons: photographic objects (camcorders, tapes, TV, lens) on flat, rich single-colour backgrounds: chocolate brown, teal, navy, raspberry, mustard, walnut, burnt orange, dusty blue, warm grey.
+
+
+7. HOW IT'S MADE AND DISTRIBUTED (CONTEXT, NOT FOR MARKETING COPY)
+-----------------------------------------------------------------
+- Native iPhone app (SwiftUI, iOS 17+). The live look and the TV tube run in Metal on the GPU; recording is full-quality HEVC.
+- Currently distributed by sideloading through SideStore from GitHub releases. It is not on the App Store (yet).
+- Art comes from ChatGPT prompts (a photoreal asset pack: per-machine face and key photos, bodies, cassettes, TV, deck, shelf, room, icons), imported by a script. Anything not supplied falls back to the drawn version.
+- No accounts, no cloud, no AI or image APIs inside the app.
+
+
+8. WHAT'S IN PROGRESS / LIKELY NEXT
+-----------------------------------
+In progress
+- Photoreal art for each of the 12 machines (face + keys photos), the cassettes, TV, deck, shelf and room.
+- Generating the 12 app icons.
+
+Ideas that fit the direction, not decided
+- A website / landing page for Homegrain in the same style language as Spindle's.
+- A proper brand identity: wordmark, colours and tone of voice.
+- Possibly App Store distribution later.
+- More machines and formats.
+- More of the analog ritual around tapes: titles, labels and cases.
+- Richer TV/deck behaviour (tracking, rewinding feel).
+- Sharing tapes with family.
+
+Areas that still need checking on a real device: the foldable's opened-screen behaviour, the live audio filter and full-resolution recording.
+
+
+9. RULES ANY STYLE OR BRAND WORK SHOULD RESPECT
+-----------------------------------------------
+- No real camcorder brand names or logos (none of the big camcorder makers, no flip-camera brand). Describe machines by era, format and shape instead.
+- No meta captions or explainer labels on the object itself; the object speaks for itself.
+- Nothing that looks clickable unless it works.
+- Originals are sacred: the retro look is something you put on and take off, never something that destroys the real video.
+- Warm, personal, family-home-movie nostalgia, not glitch-aesthetic irony.
