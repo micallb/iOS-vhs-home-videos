@@ -104,20 +104,20 @@ RECENTS (every video you've shot)
 MAKING TAPES (THE TAPE EDITOR)
 - MAKE TAPE (from chosen clips) or NEW TAPE (empty) opens a tape you put together.
 - The tape plays at the top the whole time, look and camcorder sound included.
-- Scenes are listed underneath:
-  - Tap to play from a scene.
-  - Hold and drag to reorder.
-  - Swipe to remove.
-  - Use the scissors to trim a scene's start and end, or split it in two. Nothing is ever cut from the video itself.
+- Underneath, the tape is laid out as a strip of frames under a fixed playhead. Drag the strip to run through it.
+  - Tap a scene to go to it.
+  - Hold a scene to pick it up and move it, or use Earlier and Later.
+  - Trim shows the whole take with a handle at each end, and steps of a tenth of a second. Split cuts the scene in two at the playhead. Nothing is ever cut from the video itself.
+  - Look changes how the scene looks. Take Off removes it from the tape.
   - Undo steps back through changes.
-  - "Add Videos" pulls in more from Recents.
+  - The + at the end of the strip adds more from Recents.
 - Set the label and tape format. It tells you what it fits on, e.g. "fits a 30-min VHS-C tape".
 - Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of Tapes, shown as cards with the first scene and a handwritten label.
-- "Put on Shelf" finishes the tape. If it runs longer than the format's longest cassette, it goes onto several, labelled (1), (2)…
+- "Shelve" finishes the tape. If it runs longer than the format's longest cassette, it goes onto several, labelled (1), (2)…
 - Finished tapes can be opened again with EDIT.
 
 TAPES (THE SHELF)
-- Finished tapes stand on wooden shelves, spines out, one plank per format, each with its handwritten label and a shell colour.
+- Finished tapes stand in a lamplit walnut bookcase, one shelf per format, the first facing out and the rest spines out, each with its handwritten label and a shell colour.
 - Search by label or date, order them, or see them as a plain list.
 - Tap a spine to take the tape down. You see the cassette face with a label you can write on, and the case's index card listing each scene's date and length in handwriting, a pen tick for every moment you marked, and an arrow where you left off. Tap a line to play from there.
 - From there: PLAY, EDIT, SAVE or ERASE. Erasing says exactly which videos would go with it.

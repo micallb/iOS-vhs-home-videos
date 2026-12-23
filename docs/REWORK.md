@@ -19,6 +19,9 @@
 * Recents: every video by day. Play, look, save, share, delete, or put on a tape.
 * Tapes: search, order, shelf or list; index card with marked moments and where you left off;
   trim, split, reorder and undo, none of which touch the video.
+* The tape editor is a strip of frames under a fixed playhead, with a trimmer that shows the
+  whole take. Five more images are wanted for it and the bookcase: see "The premium set" in
+  `ASSETS.md`.
 * Watching: a plain picture first, the television one tap away.
 
 ## Data
@@ -65,4 +68,6 @@ until it's been done on a real phone:
 10. **Listen with the look on**, with headphones and through the speaker.
 11. **VoiceOver and the largest text size** through Camera, Recents, Tapes and the editor.
 12. **iPhone Duo**: folded, opened, and opened during a take.
-13. **Twenty minutes of filming** in a warm room: frame rate, heat and battery.
+13. **The tape editor by hand**: dragging and flicking the strip, holding a scene to move it,
+    and both trim handles. The tests check the sums and the screens, not the feel.
+14. **Twenty minutes of filming** in a warm room: frame rate, heat and battery.
