@@ -112,9 +112,9 @@ private struct FacingTape: View {
             } else {
                 CassetteFace(tape: tape).overlay(Glint(at: light.tilt.x))
                     .overlay {
-                        // The clear case it stands in: only its reflections, photographed on black.
+                        // The clear case it stands in: only its reflections, on nothing.
                         if let gloss = Skin.image("case_gloss") {
-                            Image(uiImage: gloss).resizable().blendMode(.screen).allowsHitTesting(false)
+                            Image(uiImage: gloss).resizable().allowsHitTesting(false)
                         }
                     }
             }
@@ -230,7 +230,7 @@ struct WoodPlank: View {
             } else if let skin = Skin.image("shelf_plank") {
                 // Stained down to the walnut of the back it's fixed to.
                 Color.clear.overlay { Image(uiImage: skin).resizable().scaledToFill() }.clipped()
-                    .overlay { Rectangle().fill(Color(red: 0.62, green: 0.44, blue: 0.34)).blendMode(.multiply) }
+                    .colorMultiply(Color(red: 0.52, green: 0.40, blue: 0.36))
             } else {
                 LinearGradient(colors: [Color(red: 0.55, green: 0.36, blue: 0.20), Color(red: 0.38, green: 0.23, blue: 0.12)],
                                startPoint: .top, endPoint: .bottom)

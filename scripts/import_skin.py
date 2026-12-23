@@ -26,7 +26,7 @@ from PIL import Image, ImageFilter
 ROOT = os.path.join(os.path.dirname(__file__), "..")
 OUT = os.path.join(ROOT, "App", "Resources", "Skin")
 
-# name -> (size, mode)   mode: opaque | cutout
+# name -> (size, mode)   mode: opaque | cutout | holed | gloss (light on black, made see-through)
 # Cassette sizes keep each format's real proportions (see CassetteStyle.aspect).
 SPECS = {
     r"backdrop": ((1200, 1800), "opaque"),
@@ -39,7 +39,7 @@ SPECS = {
     r"shelf_walnut": ((1600, 200), "opaque"),
     r"shelf_bay": ((1200, 640), "opaque"),
     r"bench": ((1200, 1800), "opaque"),
-    r"case_gloss": ((940, 610), "opaque"),
+    r"case_gloss": ((940, 610), "gloss"),
     r"label_holder": ((660, 200), "holed"),
     r"tv_body": ((1200, 1000), "opaque"),
     r"deck_face": ((1600, 500), "opaque"),
@@ -326,7 +326,13 @@ def main(src):
                 json.dump(layout, fh)
             done.append(stem)
             continue
-        if mode == "opaque":
+        if mode == "gloss":
+            light = np.asarray(cover(img, size).convert("L")).astype(np.float32)
+            light = np.clip((light - 10) / 245, 0, 1) * 255  # a photographed black is never quite 0
+            out = np.full((size[1], size[0], 4), 255, np.uint8)
+            out[..., 3] = light.astype(np.uint8)
+            Image.fromarray(out, "RGBA").save(os.path.join(OUT, stem + ".webp"), quality=88, method=6)
+        elif mode == "opaque":
             cover(img, size).save(os.path.join(OUT, stem + ".jpg"), quality=86, optimize=True, progressive=True)
         else:
             crop_to_content(key_magenta(img)).resize(size, Image.LANCZOS).save(os.path.join(OUT, stem + ".png"), optimize=True)
