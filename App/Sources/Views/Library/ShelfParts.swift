@@ -202,7 +202,7 @@ struct WoodPlank: View {
             if let skin = Skin.image("shelf_plank") {
                 // Stained down to the walnut of the back it's fixed to.
                 Image(uiImage: skin).resizable(resizingMode: .tile)
-                    .overlay(Color(red: 0.42, green: 0.27, blue: 0.19).blendMode(.multiply))
+                    .overlay { Rectangle().fill(Color(red: 0.42, green: 0.27, blue: 0.19)).blendMode(.multiply) }
             } else {
                 LinearGradient(colors: [Color(red: 0.55, green: 0.36, blue: 0.20), Color(red: 0.38, green: 0.23, blue: 0.12)],
                                startPoint: .top, endPoint: .bottom)
