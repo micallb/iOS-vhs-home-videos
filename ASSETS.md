@@ -298,6 +298,16 @@ Wide 1600×500 (or 1536×1024, I'll crop)
 > video cassette deck**: silver, fine horizontal brushing, satin anodised finish.
 > **No slot, buttons, display, edges, text or logos.** Fills the frame edge to edge.
 
+### `mat_paper.webp`, `mat_abs.webp`: paper and moulded plastic
+The index card and the finder's key deck. Square, about 1024, one even material with no
+objects, edges or lighting gradient.
+
+### `sample_1.webp` to `sample_4.webp`: the camera bag's sample pictures
+Four 4:3 home-movie moments (mixing bowl, dog in the garden, paw on an armchair, toy bricks)
+with **no look, date or faces**: the app lays each format's real look on them itself.
+
+These six are already in the app and go straight into `App/Resources/Skin`.
+
 ---
 
 ## App icons (Settings › App icon)
