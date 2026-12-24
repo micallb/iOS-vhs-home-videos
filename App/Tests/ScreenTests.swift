@@ -54,6 +54,8 @@ final class ScreenTests: LibraryCase {
             return await g.reduce(into: 0) { $0 += $1 ? 1 : 0 }
         }
         XCTAssertEqual(got, 9, "frames for a strip")
+        let past = await Thumbnails.image(for: strip, url: u, at: 4)
+        XCTAssertNotNil(past, "past the end of the picture, its last frame")
         let ids = l.clips.map(\.id)
         l.toggleMoment(ids[0], at: 0.5)
         for (f, label, n) in [(TapeFormat.vhsc, "Pancakes", 3), (.vhsc, "Dog & sprinkler", 2), (.hi8, "July", 4), (.minidv, "", 1),
@@ -82,9 +84,10 @@ final class ScreenTests: LibraryCase {
         let pb = try XCTUnwrap(StillLook.pixelBuffer(big))
         let r = OriginalRecorder()
         r.start(url: url, sampleRate: nil)
+        // At the camera's own pace: the recorder drops what the encoder can't keep up with.
         for n in 0..<30 {
             r.appendVideo(pb, at: CMTime(value: CMTimeValue(n), timescale: 30))
-            try await Task.sleep(nanoseconds: 8_000_000)
+            try await Task.sleep(nanoseconds: 33_000_000)
         }
         let done = expectation(description: "made")
         r.stop { ok, _ in XCTAssertTrue(ok); done.fulfill() }

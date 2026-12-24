@@ -78,12 +78,6 @@ jobs:
           path: /tmp/homegrain-snapshots
           if-no-files-found: ignore
 
-      - name: TEMP screens to log
-        if: always()
-        run: |
-          cd /tmp/homegrain-snapshots 2>/dev/null || exit 0
-          for f in *.jpg; do [ -f "$f" ] || continue; sips -Z 1000 -s formatOptions 55 "$f" >/dev/null; echo "@@SHOT $f"; base64 -b 900 -i "$f"; done; echo "@@END"
-
       - name: Publish failure log
         if: failure() && github.event_name != 'pull_request'
         env:

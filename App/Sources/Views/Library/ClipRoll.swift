@@ -42,22 +42,23 @@ enum Thumbnails {
         if let img = cache.object(forKey: key) { return img }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         let time = CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)
-        var img: UIImage?
-        // A busy phone turns some away: they're asked for again, a little later each time.
-        for wait in [0, 300, 900, 2000] as [UInt64] {
-            if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000) }
-            // A few at a time: a strip asks for dozens at once.
-            await gate.enter()
-            if !Task.isCancelled { img = await make(clip, url: url, at: time) }
-            await gate.leave()
-            if img != nil || Task.isCancelled { break }
-        }
+        // A few at a time: a strip asks for dozens at once.
+        await gate.enter()
+        let img = Task.isCancelled ? nil : await make(clip, url: url, at: time)
+        await gate.leave()
         if let img { cache.setObject(img, forKey: key) }
         return img
     }
 
     private static func make(_ clip: Clip, url: URL, at time: CMTime) async -> UIImage? {
-        let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        let asset = AVURLAsset(url: url)
+        // The picture can stop a little before the sound does: past its end, the last frame.
+        var time = time
+        if let track = try? await asset.loadTracks(withMediaType: .video).first,
+           let range = try? await track.load(.timeRange), range.isValid, !range.isEmpty {
+            time = max(range.start, min(time, range.end - CMTime(value: 1, timescale: 60)))
+        }
+        let gen = AVAssetImageGenerator(asset: asset)
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
