@@ -8,10 +8,11 @@ struct Handwriting: View {
     /// Follows the text size set on the phone (lists), or stays the size of the object it's on.
     var scales = false
     var lines = 2
+    var face = Hand.house.font
 
     private var font: Font {
         let s = max(size, 4)
-        return scales ? .custom("Noteworthy-Bold", size: s, relativeTo: .body) : .custom("Noteworthy-Bold", fixedSize: s)
+        return scales ? .custom(face, size: s, relativeTo: .body) : .custom(face, fixedSize: s)
     }
 
     var body: some View {
@@ -49,9 +50,19 @@ struct CassetteSpine: View {
             ZStack(alignment: .topLeading) {
                 ZStack {
                     CassetteStyle.labelPaper(tape.format).grain(0.08, blend: .multiply)
-                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.58, 19), lines: 1)
-                        .frame(width: r.height * 0.92)
-                        .rotationEffect(.degrees(-90))
+                    let hand = tape.hand, year = tape.spineYear
+                    let foot = (year == nil ? 0 : 13) + (tape.starred ? 12 : 0) as CGFloat
+                    Handwriting(text: tape.label.isEmpty ? " " : tape.label, size: min(r.width * 0.58, 19), color: hand.ink, lines: 1, face: hand.font)
+                        .frame(width: max(r.height * 0.94 - foot, 10))
+                        .rotationEffect(.degrees(-90 + hand.tilt))
+                        .offset(y: -foot / 2)
+                    // The year at the foot, and a star if there's a marked moment on it.
+                    VStack(spacing: 1) {
+                        if tape.starred { GoldStar().frame(width: 11, height: 11) }
+                        if let year { Handwriting(text: year, size: 10.5, color: hand.ink, lines: 1, face: hand.font).frame(height: 12) }
+                    }
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 2)
                 }
                 .frame(width: r.width, height: r.height)
                 .clipped()
@@ -237,15 +248,16 @@ struct CassetteFace: View {
                 .padding(r.width * 0.03)
             if let label {
                 TextField("", text: label)
-                    .font(.custom("Noteworthy-Bold", size: fontSize))
-                    .foregroundStyle(Color(red: 0.08, green: 0.1, blue: 0.28).opacity(0.9))
-                    .tint(Color(red: 0.08, green: 0.1, blue: 0.28))
+                    .font(.custom(tape.hand.font, size: fontSize))
+                    .foregroundStyle(tape.hand.ink.opacity(0.9))
+                    .tint(tape.hand.ink)
                     .submitLabel(.done)
                     .padding(.horizontal, r.width * 0.05)
                     .padding(.top, r.height * 0.12)
                     .accessibilityLabel("Label")
             } else {
-                Handwriting(text: tape.label, size: fontSize)
+                Handwriting(text: tape.label, size: fontSize, color: tape.hand.ink, face: tape.hand.font)
+                    .rotationEffect(.degrees(tape.hand.tilt * 0.6), anchor: .leading)
                     .padding(.horizontal, r.width * 0.05)
                     .padding(.top, r.height * 0.12)
             }

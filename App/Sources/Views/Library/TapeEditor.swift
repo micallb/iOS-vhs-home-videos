@@ -45,7 +45,7 @@ struct TapeEditor: View {
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .background { Bench().ignoresSafeArea() }
+        .background { CuttingMat().ignoresSafeArea() }
         .overlay { if let shelving { putAway(shelving) } }
         .ignoresSafeArea(.keyboard)
         .preferredColorScheme(.dark)
@@ -91,16 +91,25 @@ struct TapeEditor: View {
                 .accessibilityLabel(trimming == nil ? "Close" : "Cancel trimming")
             // The label is the tape's own: a strip of paper you write on.
             TextField("", text: $label, prompt: Text("Label").foregroundStyle(Palette.pencil.opacity(0.7)))
-                .font(.custom("Noteworthy-Bold", size: 18, relativeTo: .headline))
-                .foregroundStyle(Palette.ink)
+                .font(.custom((tape?.hand ?? .house).font, size: 18, relativeTo: .headline))
+                .foregroundStyle((tape?.hand ?? .house).ink)
                 .tint(Palette.ink)
                 .multilineTextAlignment(.center)
                 .submitLabel(.done)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, 16)
                 .frame(maxWidth: 340, minHeight: 36)
                 .background(Paper())
-                .clipShape(RoundedRectangle(cornerRadius: 2.5))
+                .clipShape(HandCut())
                 .shadow(color: .black.opacity(0.5), radius: 3, y: 2)
+                .overlay {
+                    // Held down at both ends.
+                    HStack {
+                        MaskingTape().frame(width: 34, height: 15).rotationEffect(.degrees(-52)).offset(x: -10)
+                        Spacer()
+                        MaskingTape().frame(width: 34, height: 15).rotationEffect(.degrees(-48)).offset(x: 10)
+                    }
+                }
+                .padding(.horizontal, 6)
                 .accessibilityLabel("Tape label")
                 .frame(maxWidth: .infinity)
             Button { trimming == nil ? finish() : keepTrim() } label: {
@@ -125,7 +134,7 @@ struct TapeEditor: View {
                     if let clip = trimming {
                         trimmer(clip).padding(.horizontal, 14)
                     } else {
-                        strip(tape).padding(.vertical, 8)
+                        strip(tape)
                         sceneLine(tape)
                         tools.padding(.horizontal, 10)
                         cassette(tape).padding(.horizontal, 16).padding(.top, 6)
@@ -161,7 +170,7 @@ struct TapeEditor: View {
             if let clip = trimming {
                 trimmer(clip).padding(.horizontal, 30)
             } else {
-                strip(tape).padding(.vertical, 10)
+                strip(tape)
             }
         }
         .padding(.bottom, 8)
@@ -218,6 +227,15 @@ struct TapeEditor: View {
     private func strip(_ tape: Tape) -> some View {
         CuttingStrip(clips: tape.clips, player: player, current: current?.id,
                      jump: jump, move: { id, i in shift(id, to: i) }, remove: remove, add: { adding = true })
+            .padding(.vertical, 7)
+            .background {
+                // The tray it lies in: a channel cut along a length of walnut.
+                LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.6)], startPoint: .top, endPoint: .bottom)
+                    .overlay(alignment: .top) { LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom).frame(height: 9) }
+            }
+            .padding(.vertical, 9)
+            .background(WoodPlank())
+            .accessibilityElement(children: .contain)
     }
 
     /// Which scene the playhead is in.
@@ -286,17 +304,18 @@ struct TapeEditor: View {
                 }
                 .frame(width: 72, height: 50)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tape.format == .pocket ? "Memory card" : "\(tape.format.legend) tape").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.white)
-                    Text("\(tape.running.shortText), \(fits(tape))").font(.footnote).foregroundStyle(.white.opacity(0.62))
+                    Text(tape.format == .pocket ? "Memory card" : "\(tape.format.legend) tape").font(.subheadline.weight(.semibold)).foregroundStyle(.black.opacity(0.85))
+                    Text("\(tape.running.shortText), \(fits(tape))").font(.footnote).foregroundStyle(Palette.pencil)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.white.opacity(0.5))
+                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Palette.pencil)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.black.opacity(0.35)))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.white.opacity(0.09), lineWidth: 0.7))
+            .background(Paper())
+            .clipShape(HandCut())
+            .shadow(color: .black.opacity(0.45), radius: 5, y: 3)
         }
         .accessibilityLabel("Goes on a \(tape.format == .pocket ? "memory card" : tape.format.legend + " tape"), \(fits(tape))")
         .accessibilityHint("Choose another kind")
@@ -488,19 +507,6 @@ struct TapeEditor: View {
             try? await Task.sleep(nanoseconds: 950_000_000)
             dismiss()
         }
-    }
-}
-
-/// What the editor's things lie on: a dark, even desk that keeps out of the picture's way.
-private struct Bench: View {
-    var body: some View {
-        LinearGradient(colors: [Color(red: 0.135, green: 0.128, blue: 0.12), Color(red: 0.07, green: 0.067, blue: 0.063)],
-                       startPoint: .top, endPoint: .bottom)
-            .overlay {
-                if let skin = Skin.image("bench") { Image(uiImage: skin).resizable().scaledToFill() } else { Color.clear.grain(0.07) }
-            }
-            .clipped()
-            .accessibilityHidden(true)
     }
 }
 

@@ -90,10 +90,15 @@ struct TapesView: View {
                     } else if asList || !words.isEmpty {
                         LazyVStack(spacing: 8) { ForEach(found) { row($0) } }.padding(.horizontal, 16).padding(.top, 6)
                     } else {
-                        ForEach(TapeFormat.allCases) { f in
-                            let these = found.filter { $0.format == f }
-                            if !these.isEmpty { ShelfRow(tapes: these, format: f, selected: selected, pick: { pick($0.id) }) }
+                        VStack(spacing: 0) {
+                            CaseTop()
+                            ForEach(TapeFormat.allCases) { f in
+                                let these = found.filter { $0.format == f }
+                                if !these.isEmpty { ShelfRow(tapes: these, format: f, selected: selected, pick: { pick($0.id) }) }
+                            }
                         }
+                        .padding(.horizontal, 11)
+                        .padding(.top, 8)
                     }
                 }
                 .padding(.bottom, 24)
@@ -134,10 +139,12 @@ struct TapesView: View {
     @ViewBuilder private var inProgress: some View {
         let drafts = library.tapes.filter(\.isDraft)
         if !drafts.isEmpty, words.isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("In progress").font(.headline).foregroundStyle(Palette.white)
-                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
-                    .padding(.horizontal, 22)
+            VStack(alignment: .leading, spacing: 4) {
+                Handwriting(text: "In progress", size: 15, scales: true, lines: 1)
+                    .padding(.horizontal, 14).padding(.vertical, 2)
+                    .background(MaskingTape())
+                    .rotationEffect(.degrees(-1.2))
+                    .padding(.horizontal, 18)
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
@@ -154,8 +161,9 @@ struct TapesView: View {
                                 .accessibilityAction(named: "Throw away") { dropping = t.id }
                         }
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 26)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 16)
+                    .padding(.bottom, 24)
                 }
             }
             .padding(.top, 4)
@@ -219,9 +227,18 @@ struct TapesView: View {
             Text(library.clips.isEmpty ? "Film something first, then put it together here."
                  : "Put your videos together on a tape: one afternoon, or years of them.")
                 .font(.callout).foregroundStyle(.white.opacity(0.75)).multilineTextAlignment(.center)
-            WoodPlank().frame(height: 16).padding(.top, 50).accessibilityHidden(true)
+                .padding(.horizontal, 30)
+            // The case is up, and waiting.
+            VStack(spacing: 0) {
+                CaseTop()
+                ShelfRow(tapes: [], format: .vhsc, selected: nil, pick: { _ in })
+                ShelfRow(tapes: [], format: .hi8, selected: nil, pick: { _ in })
+            }
+            .padding(.horizontal, 11)
+            .padding(.top, 34)
+            .accessibilityHidden(true)
         }
-        .padding(.top, 50)
+        .padding(.top, 34)
         .frame(maxWidth: .infinity)
     }
 
@@ -409,13 +426,14 @@ struct IndexCard: View {
         let here = left > 0 ? tape.scene(at: left)?.index : nil
         VStack(spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Handwriting(text: tape.shotText.isEmpty ? tape.scenesText : tape.shotText, size: 15, color: Palette.pencil, scales: true, lines: 1)
+                Handwriting(text: tape.shotText.isEmpty ? tape.scenesText : tape.shotText, size: 15, color: Palette.pencil, scales: true, lines: 1, face: tape.hand.font)
                 Spacer()
-                Text(tape.running.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)
+                Handwriting(text: tape.running.shortText, size: 15, color: Palette.pencil, scales: true, lines: 1, face: tape.hand.font)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            Rectangle().fill(Color(red: 0.62, green: 0.1, blue: 0.1).opacity(0.6)).frame(height: 1)
+            .padding(.top, 13)
+            .padding(.bottom, 6)
+            HandRule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if tape.clips.isEmpty {
@@ -439,9 +457,12 @@ struct IndexCard: View {
             .frame(maxHeight: written)
         }
         .background(Paper())
-        .clipShape(RoundedRectangle(cornerRadius: 3))
+        .clipShape(HandCut())
         .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
         .shadow(color: .black.opacity(0.45), radius: 18, y: 12)
+        .overlay(alignment: .top) {
+            MaskingTape().frame(width: 74, height: 20).rotationEffect(.degrees(1.6)).offset(y: -9)
+        }
     }
 
     private func line(_ i: Int, _ clip: Clip, here: Bool) -> some View {
@@ -457,11 +478,11 @@ struct IndexCard: View {
                         .shadow(color: .black.opacity(0.3), radius: 1.5, y: 1)
                         .rotationEffect(.degrees([-0.9, 0.6, -0.3, 1.0][i % 4]))
                     VStack(alignment: .leading, spacing: 0) {
-                        Handwriting(text: Self.day.string(from: clip.recordedAt), size: 16, scales: true, lines: 1)
-                        if here { Handwriting(text: "\u{2192} you were here", size: 12, color: Palette.pencil, scales: true, lines: 1) }
+                        Handwriting(text: Self.day.string(from: clip.recordedAt), size: 16, color: tape.hand.ink, scales: true, lines: 1, face: tape.hand.font)
+                        if here { Handwriting(text: "\u{2192} you were here", size: 12, color: Palette.pencil, scales: true, lines: 1, face: tape.hand.font) }
                     }
                     Spacer(minLength: 4)
-                    Text(clip.length.counterText).font(.system(.caption, design: .monospaced, weight: .medium)).foregroundStyle(Palette.pencil)
+                    Handwriting(text: clip.length.shortText, size: 14, color: Palette.pencil, scales: true, lines: 1, face: tape.hand.font)
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 6)
@@ -486,7 +507,7 @@ struct IndexCard: View {
                             Button { play(clip, max(into - 1, 0)) } label: {
                                 HStack(spacing: 4) {
                                     PenTick().frame(width: 11, height: 12)
-                                    Handwriting(text: into.counterText, size: 13, scales: true)
+                                    Handwriting(text: into.shortText, size: 13, color: tape.hand.ink, scales: true, face: tape.hand.font)
                                 }
                                 .frame(minHeight: 40)
                                 .contentShape(Rectangle())

@@ -39,7 +39,7 @@ struct LibraryView: View {
             }
         }
         .background {
-            if cam.section == .tapes { ShelfBack().ignoresSafeArea() } else { Palette.charcoal.ignoresSafeArea() }
+            if cam.section == .tapes { Wall().ignoresSafeArea() } else { Palette.charcoal.ignoresSafeArea() }
         }
         .environment(\.colorScheme, .dark)
     }

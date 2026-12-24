@@ -212,9 +212,11 @@ struct CuttingStrip: View {
     }
 
     private var playhead: some View {
-        Capsule().fill(Palette.white)
+        // A brass pointer, reaching from one side of the tray to the other.
+        Rectangle().fill(Color(red: 0.96, green: 0.84, blue: 0.56))
             .frame(width: 2.5, height: Self.height + 18)
-            .overlay(alignment: .top) { Circle().fill(Palette.white).frame(width: 9, height: 9).offset(y: -3) }
+            .overlay(alignment: .top) { Circle().fill(Palette.brass).frame(width: 12, height: 12).offset(y: -5) }
+            .overlay(alignment: .bottom) { Circle().fill(Palette.brass).frame(width: 7, height: 7).offset(y: 3) }
             .shadow(color: .black.opacity(0.8), radius: 3)
             .allowsHitTesting(false)
             .accessibilityHidden(true)

@@ -1,39 +1,41 @@
 import SwiftUI
 import UIKit
 
-/// A tape in progress, as it lies on the bench: its first scenes as prints, and a paper
-/// strip with its label and running time.
+/// A tape in progress: a print of its first scenes, taped up where you'll see it, with its
+/// label written underneath.
 struct DraftCard: View {
     let tape: Tape
 
     var body: some View {
+        let hand = tape.hand
         VStack(spacing: 0) {
             HStack(spacing: 2) {
-                still(0).frame(width: tape.clips.count > 1 ? 148 : 204, height: 112).clipped()
+                still(0).frame(width: tape.clips.count > 1 ? 144 : 200, height: 110).clipped()
                 if tape.clips.count > 1 {
                     VStack(spacing: 2) {
-                        still(1).frame(width: 54, height: 55).clipped()
-                        still(2).frame(width: 54, height: 55).clipped()
+                        still(1).frame(width: 54, height: 54).clipped()
+                        still(2).frame(width: 54, height: 54).clipped()
                     }
                 }
             }
-            .background(Color.black)
             HStack(alignment: .firstTextBaseline) {
-                Handwriting(text: tape.label.isEmpty ? "untitled" : tape.label, size: 17, lines: 1)
+                Handwriting(text: tape.label.isEmpty ? "untitled" : tape.label, size: 17, color: hand.ink, lines: 1, face: hand.font)
                 Spacer(minLength: 8)
-                Text(tape.running.counterText)
-                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(Palette.pencil)
+                Handwriting(text: tape.running.shortText, size: 13, color: Palette.pencil, lines: 1, face: hand.font)
             }
-            .padding(.horizontal, 10)
-            .frame(height: 38)
-            .background(Paper())
+            .padding(.horizontal, 4)
+            .frame(height: 36)
         }
-        .frame(width: 204)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.45), radius: 3, y: 2)
-        .shadow(color: .black.opacity(0.4), radius: 14, y: 10)
+        .frame(width: 200)
+        .padding([.horizontal, .top], 7)
+        .background(Paper())
+        .clipShape(HandCut())
+        .shadow(color: .black.opacity(0.45), radius: 2, y: 1)
+        .shadow(color: .black.opacity(0.35), radius: 12, x: 2, y: 9)
+        .overlay(alignment: .top) {
+            MaskingTape().frame(width: 62, height: 20).rotationEffect(.degrees(-2.5)).offset(y: -10)
+        }
+        .rotationEffect(.degrees(hand.tilt * 0.8))
     }
 
     @ViewBuilder private func still(_ i: Int) -> some View {
@@ -73,22 +75,41 @@ struct ShelfRow: View {
                         .accessibilityAddTraits(.isButton)
                     }
                 }
-                .padding(.horizontal, 22)
+                .padding(.horizontal, 14)
                 .padding(.top, 26)
                 .frame(height: h + 26, alignment: .bottom)
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .padding(.horizontal, Case.side)
             .zIndex(1)
             ShelfEdge(format: format)
         }
         .background {
-            // The bay is deep: dark under the plank above, lit lower down.
-            if let bay = Skin.image("shelf_bay") {
-                Color.clear.overlay { Image(uiImage: bay).resizable().scaledToFill() }.clipped()
-            }
+            // The bay is deep: dark under the plank above and beside the uprights, lit lower down.
+            ZStack {
+                Color.clear.overlay {
+                    if let bay = Skin.image("shelf_bay") ?? Skin.image("shelf_back") {
+                        Image(uiImage: bay).resizable().scaledToFill()
+                    } else {
+                        Color(red: 0.14, green: 0.09, blue: 0.06)
+                    }
+                }
+                .clipped()
+                HStack {
+                    LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .leading, endPoint: .trailing).frame(width: 26)
+                    Spacer()
+                    LinearGradient(colors: [.clear, .black.opacity(0.65)], startPoint: .leading, endPoint: .trailing).frame(width: 34)
+                }
             LinearGradient(stops: [.init(color: .black.opacity(0.62), location: 0), .init(color: .black.opacity(0.1), location: 0.42),
                                    .init(color: .clear, location: 0.8), .init(color: .black.opacity(0.3), location: 1)],
                            startPoint: .top, endPoint: .bottom)
+                HStack {
+                    Upright()
+                    Spacer()
+                    Upright()
+                }
+            }
+            .clipped()
         }
     }
 
@@ -149,6 +170,63 @@ private struct TakeDown: ButtonStyle {
     }
 }
 
+/// The bookcase's own measurements.
+enum Case {
+    /// How thick its sides are.
+    static let side: CGFloat = 13
+}
+
+/// One of its sides, seen edge on.
+struct Upright: View {
+    var body: some View {
+        Color.clear.overlay {
+            if let skin = Skin.image("shelf_back") {
+                Image(uiImage: skin).resizable().scaledToFill().brightness(0.10)
+            } else {
+                Color(red: 0.32, green: 0.20, blue: 0.13)
+            }
+        }
+        .frame(width: Case.side)
+        .clipped()
+        .overlay(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
+        .shadow(color: .black.opacity(0.7), radius: 4)
+    }
+}
+
+/// A shelf's front edge, let into both sides with a dovetail.
+struct Dovetailed: Shape {
+    func path(in r: CGRect) -> Path {
+        let s = Case.side, neck = r.height * 0.24, tail = r.height * 0.05
+        return Path { p in
+            p.move(to: CGPoint(x: r.minX, y: r.minY + tail))
+            p.addLine(to: CGPoint(x: r.minX + s, y: r.minY + neck))
+            p.addLine(to: CGPoint(x: r.minX + s, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - s, y: r.minY))
+            p.addLine(to: CGPoint(x: r.maxX - s, y: r.minY + neck))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.minY + tail))
+            p.addLine(to: CGPoint(x: r.maxX, y: r.maxY - tail))
+            p.addLine(to: CGPoint(x: r.maxX - s, y: r.maxY - neck))
+            p.addLine(to: CGPoint(x: r.maxX - s, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX + s, y: r.maxY))
+            p.addLine(to: CGPoint(x: r.minX + s, y: r.maxY - neck))
+            p.addLine(to: CGPoint(x: r.minX, y: r.maxY - tail))
+            p.closeSubpath()
+        }
+    }
+}
+
+/// The board across the top of the bookcase, a little wider than it.
+struct CaseTop: View {
+    var body: some View {
+        WoodPlank().frame(height: 17)
+            .clipShape(RoundedRectangle(cornerRadius: 2.5, style: .continuous))
+            .shadow(color: .black.opacity(0.6), radius: 6, y: 5)
+            .padding(.horizontal, -5)
+            .zIndex(1)
+            .accessibilityHidden(true)
+    }
+}
+
 /// The front of a shelf: the board's top just showing, its thick edge, and the holder with
 /// the printed name of what stands there.
 struct ShelfEdge: View {
@@ -156,29 +234,28 @@ struct ShelfEdge: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            WoodPlank().frame(height: 9)
+            WoodPlank().frame(height: 9).clipped()
                 .overlay(LinearGradient(colors: [.black.opacity(0.62), .black.opacity(0.3)], startPoint: .top, endPoint: .bottom))
-                .clipped()
-            WoodPlank().frame(height: 24)
-                .overlay(alignment: .leading) { holder.padding(.leading, 22) }
+                .padding(.horizontal, Case.side)
+            WoodPlank().frame(height: 26)
+                .clipShape(Dovetailed())
+                .overlay(Dovetailed().stroke(.black.opacity(0.45), lineWidth: 0.8))
+                .overlay(alignment: .leading) { holder.padding(.leading, Case.side + 14) }
+                .shadow(color: .black.opacity(0.7), radius: 7, y: 6)
         }
-        .shadow(color: .black.opacity(0.7), radius: 9, y: 8)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(format == .pocket ? "Pocket camera memory cards" : "\(format.legend) tapes")
         .accessibilityAddTraits(.isHeader)
     }
 
     private var holder: some View {
-        let name = Text(format.legend)
-            .font(.system(size: 9.5, weight: .bold).width(.expanded))
-            .tracking(0.8)
-            .foregroundStyle(.black.opacity(0.72))
+        let name = Handwriting(text: format == .pocket ? "Pocket" : format.legend, size: 12, lines: 1)
         return Group {
             if let photo = HoledPhoto.load("label_holder") {
                 // The photographed brass holder, our card in its window.
-                let size = CGSize(width: 66, height: 20), r = photo.hole(in: CGRect(origin: .zero, size: size))
+                let size = CGSize(width: 68, height: 21), r = photo.hole(in: CGRect(origin: .zero, size: size))
                 ZStack(alignment: .topLeading) {
-                    name.minimumScaleFactor(0.6).lineLimit(1).frame(width: r.width, height: r.height).background(Paper()).offset(x: r.minX, y: r.minY)
+                    name.frame(width: r.width, height: r.height).background(Paper()).offset(x: r.minX, y: r.minY)
                     Image(uiImage: photo.image).resizable().frame(width: size.width, height: size.height)
                 }
                 .frame(width: size.width, height: size.height)
@@ -191,13 +268,30 @@ struct ShelfEdge: View {
 
     private func drawnHolder(_ name: some View) -> some View {
         name
+            .fixedSize()
             .padding(.horizontal, 9)
-            .frame(height: 14)
+            .frame(height: 15)
             .background(Paper())
-            .padding(1.5)
-            .background(LinearGradient(colors: [Color(red: 0.80, green: 0.66, blue: 0.42), Color(red: 0.45, green: 0.34, blue: 0.19)],
-                                       startPoint: .top, endPoint: .bottom))
-            .clipShape(RoundedRectangle(cornerRadius: 1.5))
+            .padding(.vertical, 1.8)
+            .padding(.horizontal, 7)
+            .background(Palette.brass)
+            .clipShape(RoundedRectangle(cornerRadius: 1.8))
+            .overlay {
+                // A brass pin at each end.
+                HStack {
+                    pin
+                    Spacer()
+                    pin
+                }
+                .padding(.horizontal, 2)
+            }
+    }
+
+    private var pin: some View {
+        Circle().fill(RadialGradient(colors: [Color(red: 1, green: 0.92, blue: 0.7), Color(red: 0.5, green: 0.36, blue: 0.17)],
+                                     center: .topLeading, startRadius: 0, endRadius: 4))
+            .frame(width: 3.4, height: 3.4)
+            .shadow(color: .black.opacity(0.6), radius: 0.5, y: 0.5)
     }
 }
 

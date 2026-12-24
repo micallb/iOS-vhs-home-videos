@@ -307,4 +307,19 @@ final class LibraryTests: LibraryCase {
         XCTAssertEqual(m.place(for: clips[3].id, middle: -40), 0)
         XCTAssertEqual(m.place(for: clips[0].id, middle: m.width + 40), 3)
     }
+
+    /// A tape keeps its hand, and its spine never says the year twice.
+    func testATapeKeepsTheWayItWasLabelled() {
+        var t = Tape(format: .vhsc, minutes: 30, clips: [Clip(file: "a", duration: 3, recordedAt: date(1))])
+        XCTAssertEqual(t.hand, Hand(for: t.id))
+        XCTAssertLessThanOrEqual(abs(t.hand.tilt), 1.2)
+        let year = Calendar.current.component(.year, from: date(1)), two = String(format: "%02d", year % 100)
+        t.label = "Pancakes"
+        XCTAssertEqual(t.spineYear, "\u{2019}" + two)
+        t.label = "Summer '" + two
+        XCTAssertNil(t.spineYear)
+        t.label = "July \(year)"
+        XCTAssertNil(t.spineYear)
+        XCTAssertFalse(t.starred)
+    }
 }
