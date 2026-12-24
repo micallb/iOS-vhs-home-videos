@@ -39,6 +39,7 @@ SPECS = {
     r"shelf_walnut": ((1600, 200), "opaque"),
     r"shelf_bay": ((1200, 640), "opaque"),
     r"bench": ((1200, 1800), "opaque"),
+    r"wall_paint": ((1200, 1800), "opaque"),
     r"case_gloss": ((940, 610), "gloss"),
     r"label_holder": ((660, 200), "holed"),
     r"tv_body": ((1200, 1000), "opaque"),

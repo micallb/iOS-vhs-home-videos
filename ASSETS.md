@@ -298,48 +298,61 @@ Wide 1600×500 (or 1536×1024, I'll crop)
 > video cassette deck**: silver, fine horizontal brushing, satin anodised finish.
 > **No slot, buttons, display, edges, text or logos.** Fills the frame edge to edge.
 
-## The premium set: five images for the bookcase and the cutting bench
+## The premium set: six images for the bookcase and the cutting mat
 
 Wanted next, best first. Each one is picked up on its own; until it's there the app draws or
-borrows something in its place. Start a fresh chat, paste the **style lock** at the top of
-this file, then ask for them one at a time.
+borrows something in its place. The feeling to aim for: **made at home by someone very good
+at it**. A bookcase built in the garage and oiled by hand, not one from a showroom and not
+something rustic. Start a fresh chat, paste the **style lock** at the top of this file, then
+ask for them one at a time.
 
 ### `shelf_walnut.png`: the front edge of a shelf
-Wide 1536×1024, the board running edge to edge across the middle (I crop to it)
+Wide 1536×1024 (I crop to a wide strip across the middle)
 
-> The **front edge of a thick solid walnut bookshelf**, seen dead straight on, running
-> perfectly level across the whole width of the frame and out of both sides. Deep, dark
-> chocolate walnut with real straight grain running left to right, hand-rubbed oil finish,
-> a softly eased top corner catching a thin line of warm light, and a faint darker lower
-> edge. Two or three tiny marks of use. **Fill the whole frame with the wood of that edge.**
-> No gaps, screws, objects, text or background.
+> The **front edge of a thick solid walnut shelf, planed and oiled by hand by a skilled home
+> woodworker**, seen dead straight on, running perfectly level across the whole width of the
+> frame and out of both sides. Deep brown walnut, real straight grain running left to right,
+> the faintest ripple left by a hand plane, a soft hand-sanded top corner catching a thin line
+> of warm light, one small tight knot, and a satin oil finish. **Fill the whole frame with the
+> wood of that edge.** No gaps, screws, objects, text or background.
 
 ### `shelf_bay.png`: the inside of one bay of the bookcase
 Landscape 1536×1024 (I crop to about 1.9:1)
 
-> The **empty inside of one wide bay of a deep walnut bookcase**, seen dead straight on: only
-> its back panel, edge to edge. Dark walnut with quiet vertical grain. Lit by a warm lamp
+> The **empty inside of one wide bay of a hand-built walnut bookcase**, seen dead straight on:
+> only its back, made of a few wide vertical boards fitted closely side by side with fine
+> shadow lines between them, each board's grain slightly different. Lit by a warm lamp
 > somewhere to the upper left of the room: the top quarter falls into deep shadow under the
 > shelf above, the middle and lower left are gently lit, and it darkens again at the right.
 > Rich, dark and low in contrast, so pale cassettes stand out against it. **No shelf edges,
 > sides, objects, text or lamps in view.**
 
-### `bench.png`: the surface the editor lies on
+### `wall_paint.png`: the wall the bookcase hangs on
 Portrait 1024×1536
 
-> Seamless, face-on photo of the **top of a professional 1990s video editing desk**: very dark
-> warm charcoal, fine matte powder-coated metal, almost black. Extremely even and quiet, with
-> a barely visible soft fall of light from the top. **No leather, no pattern, no scratches, no
-> buttons, screws, edges or text.** It sits behind controls, so nothing should draw the eye.
+> Seamless, face-on photo of a **painted plaster wall in an ordinary family house**: deep, muted
+> olive green, brushed on by hand, with very faint roller and brush texture and one or two
+> barely visible touch-ups. Matte. Warm lamplight falls softly from the upper left and fades
+> into darkness toward the bottom. Dark overall and quiet, because white controls sit on top.
+> **No furniture, pictures, sockets, skirting, cracks or text.**
+
+### `bench.png`: the cutting mat the editor lies on
+Portrait 1024×1536
+
+> Seamless, face-on photo of a **well-used, dark green self-healing craft cutting mat**, filling the
+> frame. Very dark and even, with a thin, faint, perfectly straight printed grid of small
+> squares, and a few hair-thin old cut marks that only just catch the light. Soft light from
+> the top. Low contrast: it sits behind controls. **No numbers, letters, logos, rulers, tools,
+> edges or objects.**
 
 ### `label_holder.png`: the brass holder on the shelf edge
 Wide 1536×1024, holder centred and filling most of the width, about 3.3 times wider than tall
 
-> A small antique **brass card-label holder** of the kind screwed to library shelves, seen dead
-> straight on: a slim rectangular brass frame, softly aged, with one tiny brass screw at each
-> end. **Everything inside the frame, where the card would sit, is flat pure magenta #FF00FF**,
-> and that window takes up most of it. Background flat pure magenta #FF00FF too, with no
-> shadow. No text.
+> A small **brass card-label holder** of the kind screwed to old library drawers, seen dead
+> straight on: a slim rectangular brass frame, softly aged and polished by hands, with one tiny
+> brass screw at each end, the two slots not quite lined up. **Everything inside the frame, where
+> the card would sit, is flat pure magenta #FF00FF**, and that window takes up most of it.
+> Background flat pure magenta #FF00FF too, with no shadow. No text.
 
 ### `case_gloss.png`: light on a clear plastic cassette case
 Landscape 1536×1024

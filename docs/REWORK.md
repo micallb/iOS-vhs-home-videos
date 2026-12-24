@@ -20,7 +20,7 @@
 * Tapes: search, order, shelf or list; index card with marked moments and where you left off;
   trim, split, reorder and undo, none of which touch the video.
 * The tape editor is a strip of frames under a fixed playhead, with a trimmer that shows the
-  whole take. Five more images are wanted for it and the bookcase: see "The premium set" in
+  whole take. Six more images are wanted for it and the bookcase: see "The premium set" in
   `ASSETS.md`.
 * Watching: a plain picture first, the television one tap away.
 

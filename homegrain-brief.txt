@@ -112,12 +112,12 @@ MAKING TAPES (THE TAPE EDITOR)
   - Undo steps back through changes.
   - The + at the end of the strip adds more from Recents.
 - Set the label and tape format. It tells you what it fits on, e.g. "fits a 30-min VHS-C tape".
-- Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of Tapes, shown as cards with the first scene and a handwritten label.
+- Everything saves as you go. Unfinished tapes sit in an "In Progress" row at the top of Tapes, shown as prints of the first scenes, taped to the wall with a handwritten label.
 - "Shelve" finishes the tape. If it runs longer than the format's longest cassette, it goes onto several, labelled (1), (2)…
 - Finished tapes can be opened again with EDIT.
 
 TAPES (THE SHELF)
-- Finished tapes stand in a lamplit walnut bookcase, one shelf per format, the first facing out and the rest spines out, each with its handwritten label and a shell colour.
+- Finished tapes stand in a hand-built walnut bookcase on a painted wall, one shelf per format, the first facing out and the rest spines out. Each tape keeps its own handwriting and pen, with the year at the foot of the spine and a gold star if it has a marked moment.
 - Search by label or date, order them, or see them as a plain list.
 - Tap a spine to take the tape down. You see the cassette face with a label you can write on, and the case's index card listing each scene's date and length in handwriting, a pen tick for every moment you marked, and an arrow where you left off. Tap a line to play from there.
 - From there: PLAY, EDIT, SAVE or ERASE. Erasing says exactly which videos would go with it.
@@ -151,7 +151,7 @@ SETTINGS
   - Rubber keys, brushed metal and knurled slider caps.
   - Ribbed rubber eyecups and glossy LCD bezels.
   - Coloured pinstripes moulded into bodies.
-- The room: a wooden table the camcorder sits on, a dark wooden tape shelf with oiled planks, a moulded TV cabinet and a video deck front panel.
+- The room: a wooden table the camcorder sits on, a hand-built walnut bookcase with dovetailed shelves on a painted wall, a moulded TV cabinet and a video deck front panel.
 - Paper and handwriting: cream cassette labels and index cards written in a blue felt-tip handwriting face (Noteworthy), with a red rule line on the index card.
 - Colour accents: camcorder REC red (#DB1A14-ish) is the one strong accent: the REC lamp, the record button ring and NEW TAPE. Everything else is the colours of the objects themselves (black, gunmetal, silver, white, deep red bodies, warm wood).
 - Type on the machines: small condensed heavy caps for key legends (START/STOP, MENU, EJECT), and pixel/character-generator fonts for anything a camcorder's screen would show.
