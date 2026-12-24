@@ -183,7 +183,7 @@ struct Upright: View {
             if let skin = Skin.image("shelf_back") {
                 // The front edges catch the lamp; the back doesn't.
                 Image(uiImage: skin).resizable().scaledToFill().contrast(1.1).saturation(1.15)
-                    .overlay(Color(red: 0.86, green: 0.50, blue: 0.27).opacity(0.38).blendMode(.screen))
+                    .overlay { Rectangle().fill(Color(red: 0.86, green: 0.50, blue: 0.27)).opacity(0.38).blendMode(.screen) }
             } else {
                 Color(red: 0.32, green: 0.20, blue: 0.13)
             }
