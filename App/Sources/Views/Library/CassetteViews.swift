@@ -11,7 +11,8 @@ struct Handwriting: View {
     var face = Hand.house.font
 
     private var font: Font {
-        let s = max(size, 4)
+        // Bradley Hand is drawn smaller than Noteworthy.
+        let s = max(size, 4) * (face == Hand.house.font ? 1 : 1.14)
         return scales ? .custom(face, size: s, relativeTo: .body) : .custom(face, fixedSize: s)
     }
 
@@ -248,7 +249,7 @@ struct CassetteFace: View {
                 .padding(r.width * 0.03)
             if let label {
                 TextField("", text: label)
-                    .font(.custom(tape.hand.font, size: fontSize))
+                    .font(.custom(tape.hand.font, size: fontSize * (tape.hand.font == Hand.house.font ? 1 : 1.14)))
                     .foregroundStyle(tape.hand.ink.opacity(0.9))
                     .tint(tape.hand.ink)
                     .submitLabel(.done)

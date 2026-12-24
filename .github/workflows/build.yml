@@ -67,7 +67,7 @@ jobs:
           xcodebuild test -project Homegrain.xcodeproj -scheme Homegrain -configuration Debug \
             -destination "id=$UDID" -only-testing:HomegrainTests/${{ matrix.suite }} -derivedDataPath build-test CODE_SIGN_IDENTITY="-" \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 \
-            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|Relook gave up|Still made|TEST (SUCCEEDED|FAILED)" || true
+            2>&1 | tee build.log | grep -E "error:|Test Case.*(passed|failed|skipped)|Executed|Relook gave up|Still made|Still not made|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" build.log
 
       - name: Screens for looking over

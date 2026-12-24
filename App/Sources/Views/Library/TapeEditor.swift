@@ -148,14 +148,16 @@ struct TapeEditor: View {
     }
 
     private func sideways(_ tape: Tape, _ size: CGSize) -> some View {
-        VStack(spacing: 6) {
+        // A phone on its side has room for the controls or the scene's date, not both.
+        let low = size.height < 480
+        return VStack(spacing: 6) {
             HStack(spacing: 16) {
                 picture.frame(maxWidth: size.width * 0.58).layoutPriority(1)
                 ScrollView {
-                    VStack(spacing: 10) {
+                    VStack(spacing: low ? 2 : 10) {
                         transport
                         if trimming == nil {
-                            sceneLine(tape)
+                            if !low { sceneLine(tape) }
                             tools
                             cassette(tape).padding(.top, 2)
                         }
@@ -177,7 +179,7 @@ struct TapeEditor: View {
     }
 
     private var picture: some View {
-        LookPlayerView(player: player, transport: false)
+        LookPlayerView(player: player, transport: false, poster: trimming ?? current)
             .shadow(color: .black.opacity(0.6), radius: 16, y: 8)
             .padding(.horizontal, 12)
     }

@@ -22,6 +22,9 @@ final class LookPlayer {
     /// Where each clip sits on the timeline.
     private(set) var segments: [TapeComposer.Segment] = []
 
+    /// A first picture has come up.
+    private(set) var showing = false
+
     @ObservationIgnored let renderer = LookRenderer()
     @ObservationIgnored private let player = AVPlayer()
     @ObservationIgnored private var output: AVPlayerItemVideoOutput?
@@ -177,6 +180,7 @@ final class LookPlayer {
            let pb = output.copyPixelBuffer(forItemTime: itemTime, itemTimeForDisplay: nil) {
             let t = CMTimeGetSeconds(itemTime)
             frame = pb
+            if !showing { showing = true }
             frameTime = t.isFinite ? t : 0
             draw(pb, at: frameTime)
         }
@@ -232,12 +236,15 @@ private final class LookLinkTarget: NSObject {
 struct LookPlayerView: View {
     let player: LookPlayer
     var transport = true
+    /// The still to look at until the first picture's ready.
+    var poster: Clip?
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Color.black
                 ViewfinderScreen(renderer: player.renderer)
+                if !player.showing, !player.failed, let poster { ClipThumbnail(clip: poster).clipped() }
                 if player.failed {
                     Text("This video isn't on this iPhone any more.")
                         .font(.callout)

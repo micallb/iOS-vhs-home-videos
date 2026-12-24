@@ -181,14 +181,16 @@ struct Upright: View {
     var body: some View {
         Color.clear.overlay {
             if let skin = Skin.image("shelf_back") {
-                Image(uiImage: skin).resizable().scaledToFill().brightness(0.10)
+                // The front edges catch the lamp; the back doesn't.
+                Image(uiImage: skin).resizable().scaledToFill().contrast(1.1).saturation(1.15)
+                    .overlay(Color(red: 0.86, green: 0.50, blue: 0.27).opacity(0.38).blendMode(.screen))
             } else {
                 Color(red: 0.32, green: 0.20, blue: 0.13)
             }
         }
         .frame(width: Case.side)
         .clipped()
-        .overlay(LinearGradient(colors: [.white.opacity(0.16), .clear, .black.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
+        .overlay(LinearGradient(colors: [Color(red: 1, green: 0.85, blue: 0.65).opacity(0.14), .clear, .black.opacity(0.35)], startPoint: .leading, endPoint: .trailing))
         .shadow(color: .black.opacity(0.7), radius: 4)
     }
 }
@@ -324,7 +326,7 @@ struct WoodPlank: View {
             } else if let skin = Skin.image("shelf_plank") {
                 // Stained down to the walnut of the back it's fixed to.
                 Color.clear.overlay { Image(uiImage: skin).resizable().scaledToFill() }.clipped()
-                    .colorMultiply(Color(red: 0.52, green: 0.40, blue: 0.36))
+                    .colorMultiply(Color(red: 0.50, green: 0.43, blue: 0.40))
             } else {
                 LinearGradient(colors: [Color(red: 0.55, green: 0.36, blue: 0.20), Color(red: 0.38, green: 0.23, blue: 0.12)],
                                startPoint: .top, endPoint: .bottom)

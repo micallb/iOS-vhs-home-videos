@@ -41,33 +41,43 @@ enum Thumbnails {
         let key = key(clip, at: at)
         if let img = cache.object(forKey: key) { return img }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let time = CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)
+        var img: UIImage?
+        // A busy phone turns some away: they're asked for again, a little later each time.
+        for wait in [0, 300, 900, 2000] as [UInt64] {
+            if wait > 0 { try? await Task.sleep(nanoseconds: wait * 1_000_000) }
+            // A few at a time: a strip asks for dozens at once.
+            await gate.enter()
+            if !Task.isCancelled { img = await make(clip, url: url, at: time) }
+            await gate.leave()
+            if img != nil || Task.isCancelled { break }
+        }
+        if let img { cache.setObject(img, forKey: key) }
+        return img
+    }
+
+    private static func make(_ clip: Clip, url: URL, at time: CMTime) async -> UIImage? {
         let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
         gen.appliesPreferredTrackTransform = true
         gen.maximumSize = CGSize(width: 640, height: 640)
         gen.requestedTimeToleranceBefore = CMTime(value: 1, timescale: 2)
         gen.requestedTimeToleranceAfter = CMTime(value: 1, timescale: 2)
-        // A few at a time: a strip asks for dozens at once, and the decoder turns some away.
-        await gate.enter()
-        guard !Task.isCancelled else {
-            await gate.leave()
+        let cg: CGImage
+        do {
+            cg = try await gen.image(at: time).image
+        } catch {
+            print("Still not made: frame at \(time.seconds) s: \(error)")
             return nil
         }
-        let still = try? await gen.image(at: CMTime(seconds: at ?? clip.inPoint + min(1.0 / 3, clip.length / 2), preferredTimescale: 600)).image
-        await gate.leave()
-        guard let cg = still else { return nil }
-        let img: UIImage?
-        if clip.original != nil {
-            let look = clip.currentLook, date = clip.recordedAt
-            img = await withCheckedContinuation { done in
-                DispatchQueue.global(qos: .utility).async {
-                    done.resume(returning: StillLook.shared.render(cg, look: look, date: date))
-                }
+        // Shot before originals were kept: the look is already in the picture.
+        guard clip.original != nil else { return UIImage(cgImage: cg) }
+        let look = clip.currentLook, date = clip.recordedAt
+        let img: UIImage? = await withCheckedContinuation { done in
+            DispatchQueue.global(qos: .utility).async {
+                done.resume(returning: StillLook.shared.render(cg, look: look, date: date))
             }
-        } else {
-            // Shot before originals were kept: the look is already in the picture.
-            img = UIImage(cgImage: cg)
         }
-        if let img { cache.setObject(img, forKey: key) }
+        if img == nil { print("Still not made: look at \(time.seconds) s") }
         return img
     }
 }
